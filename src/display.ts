@@ -1,4 +1,4 @@
-import { toBase58Address } from 'tron-mpp-sdk'
+import { toBase58Address } from '@trondao/tron-mpp-sdk'
 
 const addressFields = new Set([
   'address', 'payer', 'payee', 'recipient', 'owner', 'from', 'to', 'token', 'currency',

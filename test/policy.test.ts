@@ -1,8 +1,36 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
 import { test } from 'node:test'
 import { createPaymentClientMethod } from '../src/payment-client.js'
 import { loadServerConfig, loadClientConfig } from '../src/config.js'
+import { assertTronNetwork } from '../src/tron.js'
 import { clientConfig, fixture, simulatedTransport, token, recipient, key, chainId } from './helpers.js'
+
+test('Nile RPC verification accepts the matching chain and rejects mismatched or invalid results', async t => {
+  let result = '0xcd8690dc'
+  const requests: unknown[] = []
+  const server = createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    requests.push([request.method, request.url, request.headers['tron-pro-api-key'], JSON.parse(body)])
+    response.setHeader('Content-Type', 'application/json')
+    response.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result }))
+  })
+  t.after(() => { server.close(); server.closeAllConnections() })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const address = server.address()
+  assert.ok(address && typeof address === 'object')
+  const config = { fullHost: `http://127.0.0.1:${address.port}`, chainId, tronProApiKey: 'test-api-key' }
+
+  await assertTronNetwork(config)
+  assert.deepEqual(requests[0], ['POST', '/jsonrpc', 'test-api-key', { jsonrpc: '2.0', method: 'eth_chainId', params: [], id: 1 }])
+  result = '0x2b6653dc'
+  await assert.rejects(assertTronNetwork(config), /reports chain ID 0x2b6653dc\. Expected 0xcd8690dc/)
+  result = 'nile'
+  await assert.rejects(assertTronNetwork(config), /did not report a valid chain ID/)
+})
 
 test('atomic spending cap rejects before wallet signing', async t => {
   const f = await fixture({ amount: '1000001' }); t.after(f.close)

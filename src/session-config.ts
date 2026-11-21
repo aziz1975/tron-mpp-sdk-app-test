@@ -1,6 +1,6 @@
 import { resolve } from 'node:path'
 import { TronWeb } from 'tronweb'
-import { chains, TokenAddressSchema, Uint128Schema } from 'tron-mpp-sdk'
+import { chains, TokenAddressSchema, Uint128Schema } from '@trondao/tron-mpp-sdk'
 
 function required(name: string) {
   const value = process.env[name]?.trim()

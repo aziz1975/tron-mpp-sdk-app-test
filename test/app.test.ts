@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Credential, Receipt } from 'mppx'
-import { Mppx } from 'tron-mpp-sdk/client'
-import { normalizeAddress } from 'tron-mpp-sdk'
+import { Mppx } from '@trondao/tron-mpp-sdk/client'
+import { normalizeAddress } from '@trondao/tron-mpp-sdk'
 import { fixture, token, recipient, chainId } from './helpers.js'
 
 test('TRC-20 charge app HTTP integration', async t => {

@@ -14,8 +14,8 @@ not deploy contracts automatically.
 
 Before building, ensure the **SDK's** `../tron-mpp-sdk/.env` exists. If it is
 missing, copy the SDK's `.env.example` to that path; preserve any existing file.
-Set `TRON_SESSION_ESCROW_ADDRESS` in the SDK's file to the deployed Nile escrow
-address. The build fails if this setting is missing or invalid.
+Set `TRON_SESSION_ESCROW_ADDRESS_NILE` in the SDK's file to the deployed Nile escrow
+address. Use the same address if you previously set `TRON_SESSION_ESCROW_ADDRESS` for Nile.
 
 Then build the local SDK before starting the app:
 
@@ -33,7 +33,7 @@ In the **app's** `.env`, keep the existing `TRON_FULL_HOST`, `TRON_TOKEN_ADDRESS
 the existing file or secrets:
 
 ```dotenv
-# Set TRON_SESSION_ESCROW_ADDRESS in ../tron-mpp-sdk/.env instead.
+# Set TRON_SESSION_ESCROW_ADDRESS_NILE in ../tron-mpp-sdk/.env instead.
 TRON_PAYEE_PRIVATE_KEY=<private key for TRON_RECIPIENT_ADDRESS>
 SESSION_PORT=3001
 SESSION_STATE_DIR=.data/session
@@ -45,7 +45,8 @@ SESSION_MAX_CUMULATIVE_ATOMIC=2000000
 SESSION_STREAM_UNITS=4
 ```
 
-`session:inspect` and server startup verify
+The session server and payment commands first check that `TRON_FULL_HOST` reports
+Nile via `eth_chainId`. `session:inspect` and server startup also verify
 `PERMIT2()`, the token allowlist, grace period, and both signing domains against
 the local Nile configuration.
 

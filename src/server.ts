@@ -1,8 +1,10 @@
 import { loadServerConfig } from './config.js'
 import { createAppServer } from './app.js'
-import { toBase58Address } from 'tron-mpp-sdk'
+import { toBase58Address } from '@trondao/tron-mpp-sdk'
+import { assertTronNetwork } from './tron.js'
 
 const config = loadServerConfig()
+await assertTronNetwork(config)
 const server = createAppServer(config)
 server.listen(config.port, '127.0.0.1', () => {
   console.log(`TRC-20 MPP test server listening at http://127.0.0.1:${config.port}`)

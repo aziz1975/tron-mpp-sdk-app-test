@@ -1,6 +1,6 @@
 # TRON MPP SDK test app
 
-This app lets you test the local `tron-mpp-sdk` with TRC-20 tokens on the TRON **Nile testnet**. It has two payment flows:
+This app lets you test the local `@trondao/tron-mpp-sdk` with TRC-20 tokens on the TRON **Nile testnet**. It has two payment flows:
 
 - **Charge:** pay once to get one response.
 - **Session:** put tokens in an escrow, then pay for multiple messages using signed vouchers.
@@ -17,9 +17,9 @@ The app is a test harness. Its charge journal is in memory, and its session file
 
 ## Setup for both flows
 
-1. Use Node.js 22.22 or later. Make sure the SDK is available at `../tron-mpp-sdk`.
+1. Use Node.js 22.23.4 or later in the 22.x line, 24.22.1 or later in the 24.x line, or 26.12.1 and later. Make sure the SDK is available at `../tron-mpp-sdk`.
 
-   Before the first build, ensure the **SDK's** `../tron-mpp-sdk/.env` exists. If it is missing, copy the SDK's `.env.example` to that path; preserve any existing file. Set `TRON_SESSION_ESCROW_ADDRESS` there to the deployed Nile escrow address. You can reuse an existing compatible deployment; see [Prepare a session](#prepare-a-session) for deployment requirements. This configuration is required to build the local SDK even when testing only charge.
+   Before the first build, ensure the **SDK's** `../tron-mpp-sdk/.env` exists. If it is missing, copy the SDK's `.env.example` to that path. Preserve any existing file. Set `TRON_SESSION_ESCROW_ADDRESS_NILE` there to the deployed Nile escrow address. If you already configured a Nile escrow under `TRON_SESSION_ESCROW_ADDRESS`, use that same address with the new key. See [Prepare a session](#prepare-a-session) for deployment requirements. The SDK build requires at least one configured escrow even when testing only charge.
 
    Then build the SDK and install this app's dependencies:
 
@@ -27,7 +27,7 @@ The app is a test harness. Its charge journal is in memory, and its session file
    cd ../tron-mpp-sdk
    npm run build
    cd ../tron-mpp-sdk-app-test
-   npm install
+   npm ci
    ```
 
    Rebuild the SDK after changing its code or escrow address, then restart running app processes so they use the updated build.
@@ -42,7 +42,7 @@ The app is a test harness. Its charge journal is in memory, and its session file
 
 3. Set `TRON_PAYER_PRIVATE_KEY` to a dedicated Nile test wallet's key and `TRON_RECIPIENT_ADDRESS` to the merchant's address. Generate a secret with `openssl rand -base64 32` and put the result in `MPP_SECRET_KEY`. Keep `.env` private and out of Git. Fund the payer with Nile USDT and enough TRX/resources for any payer transactions.
 
-4. Check that `TRON_FULL_HOST` points to a Nile node. The SDK uses the configured chain ID; it does not automatically discover the node's network. Addresses can be Base58Check, `41`-prefixed hex, or 20-byte `0x` hex.
+4. Point `TRON_FULL_HOST` at a Nile node with a `/jsonrpc` endpoint. The app checks `eth_chainId` for the Nile value `0xcd8690dc` before starting a server or running payment commands. Addresses can be Base58Check, `41`-prefixed hex, or 20-byte `0x` hex.
 
 5. Run the local checks:
 
@@ -175,11 +175,11 @@ Whenever this guide says a `*_PRIVATE_KEY` **wallet**, it means the address deri
 | `TRON_RELAYER_PRIVATE_KEY` wallet | Submits opening, top-up, settlement, and cooperative-close transactions and pays their TRX/resource costs. Can be separate from Bob's receiving wallet. |
 | `TRON_PERMIT2_ADDRESS` | Contract Alice approves to transfer authorized USDT from her wallet into escrow. Successful funding checks her signed permit and consumes its one-time nonce in Permit2. USDT moves directly from payer to escrow; Permit2 holds none of the deposit. |
 | `TRON_PERMIT2_SPENDER_ADDRESS` | Charge-only setting; unused by session intent. The escrow contract is the Permit2 spender for sessions. |
-| `TRON_SESSION_ESCROW_ADDRESS` | Contract holding channel deposits, paying the merchant, and refunding the payer. Set in the SDK's `.env` and embedded during its build. |
+| `TRON_SESSION_ESCROW_ADDRESS_NILE` | Contract holding channel deposits, paying the merchant, and refunding the payer. Set in the SDK's `.env` and embedded during its build. |
 | `TRON_TOKEN_ADDRESS` | USDT token contract recording balances and allowances. |
 
 1. Reuse a compatible Nile `TronPaymentChannel` deployment, or deploy one separately from `../tron-mpp-sdk-contract`, using TRON-compiled bytecode, the configured Permit2 address, an allowlist containing the token, and a close grace period of at least 900 seconds. This app does not deploy it.
-2. Set `TRON_SESSION_ESCROW_ADDRESS=<deployed Nile escrow address>` in **`../tron-mpp-sdk/.env`** (copy the SDK's `.env.example` if needed; preserve an existing file). From the app directory, build the SDK:
+2. Set `TRON_SESSION_ESCROW_ADDRESS_NILE=<deployed Nile escrow address>` in **`../tron-mpp-sdk/.env`** (copy the SDK's `.env.example` if needed; preserve an existing file). From the app directory, build the SDK:
 
    ```sh
    cd ../tron-mpp-sdk
@@ -337,12 +337,12 @@ npm run session:open
 
 **Local files:** Saves the channel ID and pending signed request in `client.json` before submission. The server journals funding and channel state in `server.json`; the client saves the successful receipt in `client.json`.
 
-The payer signs the opening and funding authorizations. The relayer submits the transaction; Permit2 transfers **1 USDT from the `TRON_PAYER_PRIVATE_KEY` wallet to `TRON_SESSION_ESCROW_ADDRESS`**. Verify the token transfer and `ChannelOpened` event.
+The payer signs the opening and funding authorizations. The relayer submits the transaction; Permit2 transfers **1 USDT from the `TRON_PAYER_PRIVATE_KEY` wallet to `TRON_SESSION_ESCROW_ADDRESS_NILE`**. Verify the token transfer and `ChannelOpened` event.
 
 | Address impacted | Change |
 | --- | --- |
 | `TRON_PAYER_PRIVATE_KEY` wallet | Gives 1 USDT |
-| `TRON_SESSION_ESCROW_ADDRESS` | Receives 1 USDT for this channel |
+| `TRON_SESSION_ESCROW_ADDRESS_NILE` | Receives 1 USDT for this channel |
 | `TRON_PERMIT2_ADDRESS` | Verifies the signed funding permit and consumes its nonce on success. Moves the payer's USDT directly to escrow; its own USDT balance changes by 0. |
 | `TRON_RECIPIENT_ADDRESS` | Receives 0 USDT |
 | `TRON_RELAYER_PRIVATE_KEY` wallet | Pays transaction TRX/resource costs |
@@ -423,7 +423,7 @@ Combines a **1-USDT top-up** with a voucher raising cumulative authorization to 
 | Address impacted | Change |
 | --- | --- |
 | `TRON_PAYER_PRIVATE_KEY` wallet | Gives another 1 USDT; total deposited is now 2 USDT |
-| `TRON_SESSION_ESCROW_ADDRESS` | Receives another 1 USDT; now holds 2 USDT for this channel |
+| `TRON_SESSION_ESCROW_ADDRESS_NILE` | Receives another 1 USDT; now holds 2 USDT for this channel |
 | `TRON_PERMIT2_ADDRESS` | Verifies a fresh channel-bound funding permit and consumes its nonce on success. Its own USDT balance changes by 0. |
 | `TRON_RECIPIENT_ADDRESS` | Receives 0 USDT |
 | `TRON_RELAYER_PRIVATE_KEY` wallet | Submits funding and pays transaction TRX/resource costs |
@@ -470,7 +470,7 @@ The merchant signs using `TRON_PAYEE_PRIVATE_KEY`; the relayer submits that auth
 
 | Address impacted | Change |
 | --- | --- |
-| `TRON_SESSION_ESCROW_ADDRESS` | Gives 0.8 USDT; retains 1.2 USDT for this channel |
+| `TRON_SESSION_ESCROW_ADDRESS_NILE` | Gives 0.8 USDT; retains 1.2 USDT for this channel |
 | `TRON_RECIPIENT_ADDRESS` | Receives 0.8 USDT |
 | `TRON_PAYER_PRIVATE_KEY` wallet | No new balance change; funds came from earlier deposits |
 | `TRON_RELAYER_PRIVATE_KEY` wallet | Pays transaction TRX/resource costs |
@@ -514,7 +514,7 @@ The payer signs a close voucher for the greater of delivered spend and the amoun
 | --- | --- |
 | `TRON_RECIPIENT_ADDRESS` | Receives another 0.1 USDT; total received is 0.9 USDT |
 | `TRON_PAYER_PRIVATE_KEY` wallet | Receives a 1.1-USDT refund |
-| `TRON_SESSION_ESCROW_ADDRESS` | Gives the remaining 1.2 USDT; nothing remains attributable to this channel |
+| `TRON_SESSION_ESCROW_ADDRESS_NILE` | Gives the remaining 1.2 USDT; nothing remains attributable to this channel |
 | `TRON_RELAYER_PRIVATE_KEY` wallet | Pays transaction TRX/resource costs |
 
 ```sh
@@ -713,7 +713,7 @@ npm run session:open
 
 **Local files:** Saves the channel ID and pending signed request in `client.json` before submission. The server journals funding and channel state in `server.json`; the client saves the successful receipt in `client.json`.
 
-Creates a fresh channel and transfers **1 USDT from the `TRON_PAYER_PRIVATE_KEY` wallet to `TRON_SESSION_ESCROW_ADDRESS`**. The `TRON_RELAYER_PRIVATE_KEY` wallet submits funding and pays transaction costs. `TRON_RECIPIENT_ADDRESS` receives nothing.
+Creates a fresh channel and transfers **1 USDT from the `TRON_PAYER_PRIVATE_KEY` wallet to `TRON_SESSION_ESCROW_ADDRESS_NILE`**. The `TRON_RELAYER_PRIVATE_KEY` wallet submits funding and pays transaction costs. `TRON_RECIPIENT_ADDRESS` receives nothing.
 
 ```sh
 npm run session:request-close

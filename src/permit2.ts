@@ -1,9 +1,9 @@
 import { TronWeb } from 'tronweb'
 import { encodeAbiParameters, encodeFunctionData, decodeFunctionResult, keccak256, parseAbi, toBytes, type Address } from 'viem'
-import { normalizeAddress, toBase58Address } from 'tron-mpp-sdk'
-import { createTronWebTransport, waitForReceipt } from 'tron-mpp-sdk/tronweb'
+import { normalizeAddress, toBase58Address } from '@trondao/tron-mpp-sdk'
+import { createTronWebTransport, waitForReceipt } from '@trondao/tron-mpp-sdk/tronweb'
 import { loadClientConfig } from './config.js'
-import { createTronWeb } from './tron.js'
+import { assertTronNetwork, createTronWeb } from './tron.js'
 
 const abi = parseAbi([
   'function symbol() view returns (string)',
@@ -20,6 +20,7 @@ async function main() {
   if (!['inspect', 'approve', 'revoke'].includes(action ?? '')) throw new Error('Use inspect, approve, or revoke.')
   const config = loadClientConfig()
   if (!config.permit2) throw new Error('Set CREDENTIAL_TYPE=permit2 first.')
+  await assertTronNetwork(config)
   const permit2 = config.permit2
   const payer = normalizeAddress(TronWeb.address.fromPrivateKey(config.payerPrivateKey) || '')
   // Inspect uses a node without a signing key; only explicit approve/revoke can broadcast.

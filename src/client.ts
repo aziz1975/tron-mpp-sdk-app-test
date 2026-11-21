@@ -1,10 +1,14 @@
-import { Mppx } from 'tron-mpp-sdk/client'
+import { Mppx } from '@trondao/tron-mpp-sdk/client'
 import { Receipt } from 'mppx'
 
 import { createPaymentClientMethod } from './payment-client.js'
 import { jsonForDisplay } from './display.js'
+import { loadClientConfig } from './config.js'
+import { assertTronNetwork } from './tron.js'
 
-const { config, method } = createPaymentClientMethod()
+const config = loadClientConfig()
+await assertTronNetwork(config)
+const { method } = createPaymentClientMethod(config)
 console.log(`Charge credential: ${config.credentialType}`)
 const { fetch: paymentFetch } = Mppx.create({ methods: [method], polyfill: false })
 

@@ -9,7 +9,7 @@ import { acquireLock, fileStore, readJson } from '../src/session-storage.js'
 import { loadSessionClientConfig, loadSessionServerConfig } from '../src/session-config.js'
 import { sessionFixture, permit2 } from './session-helpers.js'
 import { key, token, recipient } from './helpers.js'
-import { TransactionNotSubmittedError } from 'tron-mpp-sdk'
+import { TransactionNotSubmittedError } from '@trondao/tron-mpp-sdk'
 
 test('Permit2 session lifecycle, HEAD vouchers, streamed receipts, settlement and close/refund', async t => {
   const f = await sessionFixture(); t.after(f.close)

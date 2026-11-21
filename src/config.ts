@@ -1,4 +1,4 @@
-import { chains, normalizeAddress, TokenAddressSchema } from 'tron-mpp-sdk'
+import { chains, normalizeAddress, TokenAddressSchema } from '@trondao/tron-mpp-sdk'
 import { TronWeb } from 'tronweb'
 import type { Address } from 'viem'
 

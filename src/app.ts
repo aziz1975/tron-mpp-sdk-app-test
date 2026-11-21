@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
-import { Mppx, Store, tron } from 'tron-mpp-sdk/server'
-import { createChargeAdapter, createTronWebTransport, type TronTransport } from 'tron-mpp-sdk/tronweb'
+import { Mppx, Store, tron } from '@trondao/tron-mpp-sdk/server'
+import { createChargeAdapter, createTronWebTransport, type TronTransport } from '@trondao/tron-mpp-sdk/tronweb'
 import type { ServerConfig } from './config.js'
 import { createTronWeb } from './tron.js'
 

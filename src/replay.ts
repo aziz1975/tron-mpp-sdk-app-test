@@ -2,8 +2,12 @@ import { Challenge, Receipt } from 'mppx'
 
 import { createPaymentClientMethod } from './payment-client.js'
 import { responseTextForDisplay } from './display.js'
+import { loadClientConfig } from './config.js'
+import { assertTronNetwork } from './tron.js'
 
-const { config, method } = createPaymentClientMethod()
+const config = loadClientConfig()
+await assertTronNetwork(config)
+const { method } = createPaymentClientMethod(config)
 const endpoint = `${config.serverUrl}/premium`
 const challengeResponse = await fetch(endpoint)
 

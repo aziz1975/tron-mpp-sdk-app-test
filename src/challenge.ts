@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { Challenge } from 'mppx'
-import { Charge, normalizeAddress } from 'tron-mpp-sdk'
+import { Charge, normalizeAddress } from '@trondao/tron-mpp-sdk'
 import { loadSharedConfig } from './config.js'
 import { jsonForDisplay } from './display.js'
 

@@ -3,12 +3,15 @@ import { loadSessionClientConfig } from './session-config.js'
 import { SessionTestClient, type SessionAction } from './session-payment-client.js'
 import { acquireLock } from './session-storage.js'
 import { jsonForDisplay } from './display.js'
+import { assertTronNetwork } from './tron.js'
 
 async function main() {
   const action = process.argv[2] ?? 'inspect', amount = process.argv[3]
   const allowed = ['inspect', 'challenge', 'approve', 'revoke', 'open', 'voucher', 'topUp', 'merge', 'pay', 'stream', 'settle', 'close', 'retry', 'replay', 'reconcile', 'requestClose', 'withdraw']
   if (!allowed.includes(action)) throw new Error(`Choose one of: ${allowed.join(', ')}`)
-  const config = loadSessionClientConfig(), release = acquireLock(join(config.stateDir, 'client.lock'))
+  const config = loadSessionClientConfig()
+  if (action !== 'challenge') await assertTronNetwork(config)
+  const release = acquireLock(join(config.stateDir, 'client.lock'))
   try {
     const client = new SessionTestClient(config)
     console.log(`Session action: ${action}; endpoint: ${config.serverUrl}/session`)

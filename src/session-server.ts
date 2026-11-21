@@ -1,8 +1,10 @@
 import { loadSessionServerConfig } from './session-config.js'
 import { createSessionApp } from './session-app.js'
-import { toBase58Address } from 'tron-mpp-sdk'
+import { toBase58Address } from '@trondao/tron-mpp-sdk'
+import { assertTronNetwork } from './tron.js'
 
 const config = loadSessionServerConfig()
+await assertTronNetwork(config)
 const { server } = await createSessionApp(config)
 server.once('error', error => { console.error(error.message); process.exitCode = 1 })
 server.listen(config.port, '127.0.0.1', () => {

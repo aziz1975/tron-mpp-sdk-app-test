@@ -1,5 +1,5 @@
-import { tron } from 'tron-mpp-sdk/client'
-import { createChargeAdapter, createTronWebTransport, type TronTransport } from 'tron-mpp-sdk/tronweb'
+import { tron } from '@trondao/tron-mpp-sdk/client'
+import { createChargeAdapter, createTronWebTransport, type TronTransport } from '@trondao/tron-mpp-sdk/tronweb'
 import { loadClientConfig, type ClientConfig } from './config.js'
 import { createTronWeb } from './tron.js'
 

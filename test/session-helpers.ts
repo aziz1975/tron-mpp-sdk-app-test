@@ -1,4 +1,4 @@
-import { getSessionEscrowAddress } from 'tron-mpp-sdk/config'
+import { getSessionEscrowAddress } from '@trondao/tron-mpp-sdk/config'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { mkdtempSync } from 'node:fs'
@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { TronWeb } from 'tronweb'
 import { parseAbi, decodeFunctionData, encodeAbiParameters, encodeFunctionData, keccak256, toBytes, type Address, type Hex } from 'viem'
-import { Session, computeChannelId, recoverSigner, payeeAuthorizationTypedData, voucherTypedData, zeroAddress } from 'tron-mpp-sdk'
-import { createTronWebTransport, escrowAbi, type TronTransport, type TransactionReceipt } from 'tron-mpp-sdk/tronweb'
+import { Session, computeChannelId, recoverSigner, payeeAuthorizationTypedData, voucherTypedData, zeroAddress } from '@trondao/tron-mpp-sdk'
+import { createTronWebTransport, escrowAbi, type TronTransport, type TransactionReceipt } from '@trondao/tron-mpp-sdk/tronweb'
 import { createSessionApp } from '../src/session-app.js'
 import { serverAdapter, sessionViews } from '../src/session-chain.js'
 import { fileStore } from '../src/session-storage.js'
@@ -15,7 +15,7 @@ import { SessionTestClient } from '../src/session-payment-client.js'
 import type { SessionServerConfig, SessionClientConfig } from '../src/session-config.js'
 import { key, payer, recipient, token, chainId } from './helpers.js'
 
-export const escrow = getSessionEscrowAddress()
+export const escrow = getSessionEscrowAddress(chainId)
 export const permit2 = `0x${'55'.repeat(20)}` as Address
 const escrowViews = parseAbi([
   'function PERMIT2() view returns (address)', 'function allowedTokens(address) view returns (bool)',
