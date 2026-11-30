@@ -56,7 +56,9 @@ export function loadSessionServerConfig() {
   if (TokenAddressSchema.parse(TronWeb.address.fromPrivateKey(payeePrivateKey)) !== shared.recipientAddress) throw new Error('Set TRON_PAYEE_PRIVATE_KEY for TRON_RECIPIENT_ADDRESS, or use that wallet as the relayer.')
   const mppSecretKey = required('MPP_SECRET_KEY')
   if (mppSecretKey.length < 16) throw new Error('MPP_SECRET_KEY must contain at least 16 characters.')
-  return { ...shared, relayerPrivateKey, payeePrivateKey, mppSecretKey }
+  // The Nile harness accepts this specific six-decimal USDT deployment.
+  const verifiedCurrencies = [TokenAddressSchema.parse('TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf')]
+  return { ...shared, relayerPrivateKey, payeePrivateKey, mppSecretKey, verifiedCurrencies }
 }
 export type SessionConfig = ReturnType<typeof loadSessionConfig>
 export type SessionClientConfig = ReturnType<typeof loadSessionClientConfig>

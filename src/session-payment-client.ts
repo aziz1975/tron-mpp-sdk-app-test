@@ -1,4 +1,5 @@
 import type { SubmissionHooks } from '@trondao/tron-mpp-sdk/session'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { Challenge, Credential, Receipt, z } from 'mppx'
 import { Bytes32Schema, Session, Uint128Schema, normalizeAddress, zeroAddress, TransactionNotSubmittedError, TransactionRevertedError } from '@trondao/tron-mpp-sdk'
@@ -9,7 +10,7 @@ import { confirmations, configuredSession, nodeTransport, randomHex, sessionView
 import { readJson, writeJson } from './session-storage.js'
 import type { SessionClientConfig } from './session-config.js'
 
-const Pending = z.object({ authorization: z.string(), method: z.enum(['POST', 'GET', 'HEAD']), stream: z.boolean() })
+const Pending = z.object({ authorization: z.string(), method: z.enum(['POST', 'GET', 'HEAD']), stream: z.boolean(), idempotencyKey: z.optional(z.string()) })
 const Saved = z.object({ version: z.literal(1), binding: z.string(), channelId: z.optional(Bytes32Schema),
   pending: z.optional(Pending), last: z.optional(Pending), receipt: z.optional(z.string()),
   chainOperation: z.optional(z.object({ action: z.enum(['approve', 'requestClose', 'withdraw']), hash: z.optional(Bytes32Schema) })),
@@ -82,7 +83,7 @@ export class SessionTestClient {
     const challenge = await this.challenge(httpMethod)
     await this.session.inspect()
     const method = this.session.client({ recipients: [c.recipientAddress], payer: c.payer,
-      maxUnitAmount: c.unitAmount, maxCumulativeAmount: c.maxCumulative,
+      maxUnitAmount: c.unitAmount, maxDeposit: c.maxDeposit, maxCumulativeAmount: c.maxCumulative,
       preparePayment: async () => {
         if (action === 'open') {
           if (this.saved.channelId) {
@@ -119,7 +120,8 @@ export class SessionTestClient {
     const payload = Session.PayloadSchema.parse(Credential.deserialize(authorization).payload)
     if (payload.action === 'open' && payload.channelId !== this.saved.channelId) { delete this.saved.receipt; delete this.saved.last }
     this.saved.channelId = payload.channelId
-    this.saved.pending = { authorization, method: httpMethod, stream: action === 'stream' }
+    this.saved.pending = { authorization, method: httpMethod, stream: action === 'stream',
+      ...(action === 'pay' ? { idempotencyKey: randomUUID() } : {}) }
     this.save() // Persist the exact credential before the server can submit a deposit.
     return this.submitPending()
   }
@@ -127,7 +129,8 @@ export class SessionTestClient {
     const pending = this.saved.pending
     if (!pending) throw new Error('There is no saved HTTP request to retry.')
     const response = await fetch(`${this.config.serverUrl}/session`, { method: pending.method,
-      headers: { authorization: pending.authorization, ...(pending.stream ? { accept: 'text/event-stream' } : {}) } })
+      headers: { authorization: pending.authorization, ...(pending.idempotencyKey ? { 'Idempotency-Key': pending.idempotencyKey } : {}),
+        ...(pending.stream ? { accept: 'text/event-stream' } : {}) } })
     const text = await response.text()
     if (response.ok) {
       let receipt: Receipt.Receipt & Record<string, unknown> = Receipt.fromResponse(response)
@@ -169,6 +172,34 @@ export class SessionTestClient {
       this.save()
     }
     return this.submitPending()
+  }
+  async checkIdempotency() {
+    if (this.pending) throw new Error('Resolve the pending operation before testing idempotency.')
+    const last = this.saved.last
+    if (last?.method !== 'GET' || last.stream || !last.idempotencyKey) {
+      throw new Error('Run session:pay successfully, then run session:idempotency before the challenge expires.')
+    }
+    const { challenge, payload, source } = Credential.deserialize(last.authorization)
+    const request = this.validate(challenge)
+    const original = Session.PayloadSchema.parse(payload)
+    if (original.action !== 'voucher' || original.deposit || original.channelId !== this.id() || !original.requestAuthorization) {
+      throw new Error('Expected a signed message payment for the active channel.')
+    }
+    const spentBefore = (await this.remoteState()).spent
+    const retry = await authorizeSessionRequest({ ...challenge, request }, original, data => this.wallet.signRequest(data, 'voucher'))
+    if (!retry.requestAuthorization || retry.requestAuthorization.nonce === original.requestAuthorization.nonce) {
+      throw new Error('The retry must use a fresh signed request nonce.')
+    }
+    const authorization = Credential.serialize(Credential.from({ challenge, payload: retry, ...(source ? { source } : {}) }))
+    const response = await fetch(`${this.config.serverUrl}/session`, { method: 'GET', redirect: 'error',
+      headers: { authorization, 'Idempotency-Key': last.idempotencyKey, accept: 'application/problem+json' } })
+    const spentAfter = (await this.remoteState()).spent
+    const problem = await response.json().catch(() => null)
+    if (response.status !== 409 || problem?.type !== 'https://paymentauth.org/problems/session/request-replayed' ||
+        response.headers.has('payment-receipt') || spentAfter !== spentBefore) {
+      throw new Error(`Idempotency check failed (HTTP ${response.status}, spent ${spentBefore} -> ${spentAfter}).`)
+    }
+    return { retryStatus: response.status, problem: problem.type, challengeId: challenge.id, idempotencyKey: last.idempotencyKey, spentBefore, spentAfter }
   }
   async replay() {
     if (!this.saved.last) throw new Error('There is no successful credential to replay.')

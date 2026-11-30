@@ -36,7 +36,7 @@ export async function createSessionApp(config: SessionServerConfig, dependencies
   try {
     const method = tron.session({ adapter: dependencies.adapter ?? serverAdapter(config), currency: config.tokenAddress,
       recipient: config.recipientAddress, credentialTypes: [config.credentialType], permit2Contract: config.permit2Address,
-      chargeOnVerify: false, store: dependencies.store ?? fileStore(join(config.stateDir, 'server.json')) })
+      verifiedCurrencies: config.verifiedCurrencies, chargeOnVerify: false, store: dependencies.store ?? fileStore(join(config.stateDir, 'server.json')) })
     const payment = Mppx.create({ secretKey: config.mppSecretKey, methods: [method] })
     const paid = Mppx.toNodeListener(payment.session({ amount: config.unitAmount, unitType: 'message', suggestedDeposit: config.deposit }))
     const server = createServer(async (request, response) => {

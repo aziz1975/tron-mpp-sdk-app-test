@@ -1,7 +1,8 @@
+import { mock } from 'node:test'
 import { once } from 'node:events'
 import { Challenge } from 'mppx'
 import { TronWeb, utils, type Types } from 'tronweb'
-import { decodeFunctionData, encodeFunctionData, keccak256, parseAbi, toBytes, type Address, type Hex } from 'viem'
+import { bytesToHex, hexToBytes, decodeFunctionData, encodeFunctionData, keccak256, parseAbi, toBytes, type Address, type Hex } from 'viem'
 import { chains, normalizeAddress, toBase58Address } from '@trondao/tron-mpp-sdk'
 import { createTronWebTransport, type TronTransport } from '@trondao/tron-mpp-sdk/tronweb'
 import { createAppServer } from '../src/app.js'
@@ -30,17 +31,25 @@ export function clientConfig(): ClientConfig {
   return { ...shared, payerPrivateKey: key, serverUrl: 'http://127.0.0.1:1', maxAtomicAmount: '1000000' }
 }
 
-export async function signedTransaction(to: Address, data: Hex, sequence = 1, callValue = 0): Promise<string> {
+export async function signedTransaction(to: Address, data: Hex, sequence = 1, callValue = 0, signer = wallet, expires?: string): Promise<Hex> {
   const unsigned = { visible: false, raw_data: {
     ref_block_bytes: '1234', ref_block_hash: sequence.toString(16).padStart(16, '0'),
-    expiration: Date.now() + 60000, timestamp: Date.now(), fee_limit: 100000000,
+    expiration: Math.min(Date.now() + 60000, expires ? Date.parse(expires) : Infinity), timestamp: Date.now(), fee_limit: 100000000,
     contract: [{ type: 'TriggerSmartContract', parameter: { type_url: 'type.googleapis.com/protocol.TriggerSmartContract', value: {
-      owner_address: `41${payer.slice(2)}`, contract_address: `41${to.slice(2)}`, data: data.slice(2), call_value: callValue,
+      owner_address: signer.defaultAddress.hex, contract_address: `41${to.slice(2)}`, data: data.slice(2), call_value: callValue,
     } } }],
   } }
   const protobuf = utils.transaction.txJsonToPb(unsigned)
   const tx = { ...unsigned, raw_data_hex: utils.transaction.txPbToRawDataHex(protobuf), txID: utils.transaction.txPbToTxID(protobuf).replace(/^0x/, '') }
-  return JSON.stringify(await wallet.trx.sign(tx as unknown as Types.Transaction))
+  const signed = await signer.trx.sign(tx as unknown as Types.Transaction)
+  for (const signature of signed.signature) protobuf.addSignature(hexToBytes(`0x${signature}`))
+  return bytesToHex(protobuf.serializeBinary())
+}
+
+export function offlineInspector() {
+  const node = new TronWeb({ fullHost: 'http://127.0.0.1:1' })
+  mock.method(node.trx, 'getAccount', async (address: string) => ({ address }))
+  return createTronWebTransport(node, { chainId }).inspectTransaction
 }
 
 export function simulatedTransport() {
@@ -48,12 +57,12 @@ export function simulatedTransport() {
     missingLog: false, rpcFailure: false, currentBlock: 100 }
   const counters = { signatures: 0, broadcasts: 0, queries: 0, simulations: 0 }
   const txs = new Map<Hex, { from: Address; to: Address; data: Hex }>()
-  const inspect = createTronWebTransport(wallet, { chainId }).inspectTransaction
+  const inspect = offlineInspector()
   const transport: TronTransport = {
     chainId, payer: toBase58Address(payer), inspectTransaction: inspect,
     call: async () => { counters.simulations++; return `0x${'0'.repeat(63)}1` },
     send: async () => { throw new Error('Unexpected relayed or native payment') },
-    signTransaction: async (to, data) => signedTransaction(to, data, ++counters.signatures),
+    signTransaction: async (to, data, expires) => signedTransaction(to, data, ++counters.signatures, 0, wallet, expires),
     broadcast: async envelope => {
       const tx = await inspect(envelope)
       counters.broadcasts++; txs.set(tx.hash, tx)

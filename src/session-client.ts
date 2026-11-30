@@ -7,7 +7,7 @@ import { assertTronNetwork } from './tron.js'
 
 async function main() {
   const action = process.argv[2] ?? 'inspect', amount = process.argv[3]
-  const allowed = ['inspect', 'challenge', 'approve', 'revoke', 'open', 'voucher', 'topUp', 'merge', 'pay', 'stream', 'settle', 'close', 'retry', 'replay', 'reconcile', 'requestClose', 'withdraw']
+  const allowed = ['inspect', 'challenge', 'approve', 'revoke', 'open', 'voucher', 'topUp', 'merge', 'pay', 'stream', 'settle', 'close', 'retry', 'replay', 'idempotency', 'reconcile', 'requestClose', 'withdraw']
   if (!allowed.includes(action)) throw new Error(`Choose one of: ${allowed.join(', ')}`)
   const config = loadSessionClientConfig()
   if (action !== 'challenge') await assertTronNetwork(config)
@@ -22,6 +22,7 @@ async function main() {
     else if (action === 'settle' || action === 'reconcile') result = await client.operator(action, process.env.MPP_SECRET_KEY?.trim() ?? '')
     else if (action === 'requestClose' || action === 'withdraw') result = await client.force(action)
     else if (action === 'retry') result = await client.retry()
+    else if (action === 'idempotency') result = await client.checkIdempotency()
     else if (action === 'replay') result = await client.replay()
     else result = await client.execute(action as SessionAction, amount)
     console.log(jsonForDisplay(result))

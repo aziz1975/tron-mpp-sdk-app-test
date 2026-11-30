@@ -10,9 +10,8 @@ for (const variant of ['wrong token', 'wrong recipient', 'wrong amount', 'native
     let signature = await signedTransaction(variant === 'wrong token' ? recipient : token,
       transferData(variant === 'wrong recipient' ? token : recipient, variant === 'wrong amount' ? 1n : 1000000n), 1, variant === 'native value' ? 1 : 0)
     if (variant === 'tampered envelope') {
-      const changed = JSON.parse(signature)
-      changed.raw_data.contract[0].parameter.value.data = transferData(token).slice(2)
-      signature = JSON.stringify(changed)
+      // Corrupt the signature while keeping the protobuf structure intact.
+      signature = signature.slice(0, -4) + (signature.slice(-4, -2) === '00' ? '01' : '00') + signature.slice(-2)
     }
     const header = Credential.serialize(Credential.from({ challenge: c, payload: { type: 'transaction', signature } }))
     assert.equal((await f.submit(header)).status, 402)

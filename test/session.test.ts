@@ -47,6 +47,21 @@ test('Permit2 session lifecycle, HEAD vouchers, streamed receipts, settlement an
   assert.equal(f.counters.close, 1)
 })
 
+test('a fresh signed retry of a paid operation receives 409 without another debit', async t => {
+  const f = await sessionFixture(); t.after(f.close)
+  await f.client.execute('open'); await f.client.execute('voucher')
+  await assert.rejects(f.client.checkIdempotency(), /Run session:pay/)
+  assert.equal((await f.client.execute('pay')).status, 200)
+  const resumed = new SessionTestClient(f.config, f.transport)
+  const signatures = f.counters.signatures
+  const result = await resumed.checkIdempotency()
+  assert.equal(result.retryStatus, 409)
+  assert.equal(result.spentBefore, '10')
+  assert.equal(result.spentAfter, '10')
+  assert.equal(f.counters.signatures, signatures + 1)
+  assert.equal((await resumed.replay()).status, 409)
+})
+
 test('pending Permit2 funding survives client/server restart and retries without another submission', async t => {
   const f = await sessionFixture(); t.after(f.close)
   f.flags.pending = true
@@ -81,7 +96,7 @@ test('standalone Permit2 top-ups preserve forced close and withdrawal waits for 
   f.flags.now += 900n
   await f.client.force('withdraw')
   assert.equal((await f.client.operator('reconcile', f.serverConfig.mppSecretKey)).status, 200)
-  // The built-in adapter has no confirmed channel snapshot for external withdrawals.
+  // This simulated transport only exposes full-node reads.
   assert.equal((await f.manager.state(id))!.closed, false)
   assert.equal(f.balances().payer, 1000n)
   assert.equal(f.balances().escrow, 0n)

@@ -30,6 +30,7 @@
     "session:settle": "node --env-file=.env --import tsx src/session-client.ts settle",
     "session:close": "node --env-file=.env --import tsx src/session-client.ts close",
     "session:retry": "node --env-file=.env --import tsx src/session-client.ts retry",
+    "session:idempotency": "node --env-file=.env --import tsx src/session-client.ts idempotency",
     "session:replay": "node --env-file=.env --import tsx src/session-client.ts replay",
     "session:reconcile": "node --env-file=.env --import tsx src/session-client.ts reconcile",
     "session:request-close": "node --env-file=.env --import tsx src/session-client.ts requestClose",
@@ -38,9 +39,9 @@
   },
   "dependencies": {
     "@trondao/tron-mpp-sdk": "file:../tron-mpp-sdk",
-    "mppx": "^0.15.0",
-    "tronweb": "^6.5.2",
-    "viem": "^2.57.13"
+    "mppx": "0.15.0",
+    "tronweb": "6.5.2",
+    "viem": "2.57.13"
   },
   "devDependencies": {
     "@types/node": "^24.0.10",

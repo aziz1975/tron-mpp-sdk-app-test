@@ -9,7 +9,7 @@ import { createTronWebTransport, type TronTransport } from '@trondao/tron-mpp-sd
 import { createAppServer } from '../src/app.js'
 import { createPaymentClientMethod } from '../src/payment-client.js'
 import { loadClientConfig, loadServerConfig } from '../src/config.js'
-import { chainId, clientConfig, serverConfig, key, payer, recipient, token, wallet } from './helpers.js'
+import { chainId, clientConfig, serverConfig, key, payer, recipient, token, wallet, signedTransaction, offlineInspector } from './helpers.js'
 
 const permit2 = normalizeAddress(TronWeb.address.fromPrivateKey('5'.repeat(64)) as string)
 const relayerKey = '2'.repeat(64)
@@ -21,7 +21,9 @@ const transferTopic = keccak256(toBytes('Transfer(address,address,uint256)')).sl
 test('Permit2-only charge signs off-chain, relays once, verifies transfer, and rejects replay', async t => {
   let allowance = 1000000n, sends = 0, signatures = 0
   let receipt = {}
-  const hash = `0x${'ab'.repeat(32)}` as Hex
+  let hash: Hex | undefined
+  const relayer = new TronWeb({ fullHost: 'http://127.0.0.1:1', privateKey: relayerKey })
+  const inspect = offlineInspector()
   const word = (value: string) => value.slice(2).toLowerCase().padStart(64, '0')
   const transport: TronTransport = {
     chainId, payer: toBase58Address(spender),
@@ -30,7 +32,14 @@ test('Permit2-only charge signs off-chain, relays once, verifies transfer, and r
       const { functionName } = decodeFunctionData({ abi: tokenAbi, data })
       return `0x${(functionName === 'balanceOf' ? 1000000n : allowance).toString(16).padStart(64, '0')}`
     },
-    send: async (to, data) => {
+    checkSigner: async address => { assert.equal(normalizeAddress(address), payer) },
+    signTransaction: (to, data) => signedTransaction(to, data, 1, 0, relayer),
+    inspectTransaction: inspect,
+    send: async () => { throw new Error('Expected a prepared relayer transaction') },
+    broadcast: async envelope => {
+      const tx = await inspect(envelope, spender)
+      hash = tx.hash
+      const { to, data } = tx
       assert.equal(to, permit2)
       const { args } = decodeFunctionData({ abi: permitAbi, data })
       const [permission, detail, owner] = args
@@ -45,9 +54,6 @@ test('Permit2-only charge signs off-chain, relays once, verifies transfer, and r
       }] }
       return hash
     },
-    inspectTransaction: async () => { throw new Error('Unexpected transaction credential') },
-    signTransaction: async () => { throw new Error('Unexpected transaction signing') },
-    broadcast: async () => { throw new Error('Unexpected transaction broadcast') },
     info: async () => receipt,
     blockNumber: async () => 100,
   }

@@ -1,31 +1,22 @@
 # Permit2 session testing on Nile
 
-The session commands use the updated local SDK and require
+The session commands use the local `../tron-mpp-sdk` build and require
 `CREDENTIAL_TYPE=permit2`. Existing charge commands
 continue to use `/premium` on port 3000; sessions use `/session` on port 3001.
 
 ## Configure the existing .env
 
-First, choose a compatible Nile escrow deployment. Reuse an existing deployment,
-or deploy `TronPaymentChannel` from `../tron-mpp-sdk-contract` separately using
-TRON-compiled bytecode, an allowlist containing the configured token, the same
-Permit2 address, and a close grace period of at least 900 seconds. This app does
-not deploy contracts automatically.
-
-Before building, ensure the **SDK's** `../tron-mpp-sdk/.env` exists. If it is
-missing, copy the SDK's `.env.example` to that path; preserve any existing file.
-Set `TRON_SESSION_ESCROW_ADDRESS_NILE` in the SDK's file to the deployed Nile escrow
-address. Use the same address if you previously set `TRON_SESSION_ESCROW_ADDRESS` for Nile.
-
-Then build the local SDK before starting the app:
+Set `TRON_SESSION_ESCROW_ADDRESS_NILE` in the SDK’s `.env`, then run these commands from the app directory:
 
 ```sh
-cd ../tron-mpp-sdk
-npm run build
-cd ../tron-mpp-sdk-app-test
+npm --prefix ../tron-mpp-sdk run build
+npm ci
+realpath node_modules/@trondao/tron-mpp-sdk
 ```
 
-The SDK reads the escrow from its own `.env` during `npm run build` and embeds the validated address in its compiled code. Rebuild the SDK and restart the app after changing that address. Installed packages and bundled applications do not read `.env` for escrow configuration at runtime. The app does not load or pass the address. SDK operations validate challenges, signing domains, and transaction targets against the embedded deployment.
+The path should identify the sibling SDK checkout. Check the embedded escrow using
+`session:inspect` before approving Permit2. The app’s session server allowlists the
+Nile test USDT deployment `TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf`.
 
 In the **app's** `.env`, keep the existing `TRON_FULL_HOST`, `TRON_TOKEN_ADDRESS`, `TRON_PERMIT2_ADDRESS`,
 `TRON_RECIPIENT_ADDRESS`, `TRON_PAYER_PRIVATE_KEY`, `TRON_RELAYER_PRIVATE_KEY`, and
@@ -33,7 +24,6 @@ In the **app's** `.env`, keep the existing `TRON_FULL_HOST`, `TRON_TOKEN_ADDRESS
 the existing file or secrets:
 
 ```dotenv
-# Set TRON_SESSION_ESCROW_ADDRESS_NILE in ../tron-mpp-sdk/.env instead.
 TRON_PAYEE_PRIVATE_KEY=<private key for TRON_RECIPIENT_ADDRESS>
 SESSION_PORT=3001
 SESSION_STATE_DIR=.data/session
@@ -138,6 +128,15 @@ before changing their shared Permit2 allowance.
 
 ## Replay, persistence, and recovery
 
+To test a freshly signed retry separately, run `npm run session:idempotency`
+immediately after a successful `npm run session:pay`, while its challenge is valid.
+The pay command saves its operation key before submission. The check reuses that
+key and challenge with a new signed nonce. It succeeds on HTTP 409
+(`request-replayed`), no payment receipt, and equal `spentBefore` and `spentAfter`.
+It prints the result and exits nonzero if any check fails. Use a channel without
+concurrent consumers when comparing the spending totals. Older journal entries
+without a key require a new successful `session:pay` before this check.
+
 `session:replay` resubmits the last successful credential. A paid GET or control
 open is rejected with 409 because its signed request nonce was consumed. A HEAD
 voucher update is idempotent and may return 200 without billing. Top-ups reuse
@@ -182,10 +181,9 @@ is a new billable request. A successful funding reconciliation can still need
 `session:retry` to initialize accounting or accept the voucher. Confirmed close
 or settlement failures release the SDK's operation reservation. Hashless unknown
 submissions require checking the submitting account's transactions; do not delete
-the journals to force another payment. The built-in adapter cannot reconcile a
-hashless operation or external forced withdrawal from a confirmed channel snapshot.
-That requires a custom adapter implementing `confirmedChannel` at the configured
-confirmation depth. New successful signed requests are new
+the journals to force another payment. With the default confirmation policy the built-in adapter can reconcile external
+finalization from a solidified channel snapshot. Custom depths need a matching
+`confirmedChannel` implementation for snapshot-based reconciliation. New successful signed requests are new
 billable requests; handler responses are not cached for business retries.
 
 The file store is for this local single-process harness. A production deployment
@@ -201,12 +199,11 @@ npm run session:request-close
 npm run session:inspect
 # Wait for the escrow's reported grace period (at least 900 seconds).
 npm run session:withdraw
-# Inspect server accounting (the built-in adapter cannot confirm external withdrawal):
+# Reconcile once the solidity node reports the finalized channel:
 npm run session:reconcile
 ```
 
-The built-in adapter leaves the server tombstone open after an external withdrawal;
-automatic tombstone synchronization requires a custom `confirmedChannel` adapter.
+With `MIN_CONFIRMATIONS=1`, expect `state.closed=true` after the solidified snapshot catches up.
 The payer pays resources for these transactions. Withdraw is simulated first, so
 an unelapsed grace period is rejected before broadcast. During the wait, a
 standalone `session:topup` is permitted and preserves the close deadline;
