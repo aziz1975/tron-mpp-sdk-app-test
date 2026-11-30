@@ -1,6 +1,6 @@
 # TRON MPP SDK test app
 
-This app lets you test the local `@trondao/tron-mpp-sdk` with TRC-20 tokens on the TRON **Nile testnet**. It has two payment flows:
+This app uses the local `../tron-mpp-sdk` build to test TRC-20 payments on the TRON **Nile testnet**. It has two payment flows:
 
 - **Charge:** pay once to get one response.
 - **Session:** put tokens in an escrow, then pay for multiple messages using signed vouchers.
@@ -17,22 +17,17 @@ The app is a test harness. Its charge journal is in memory, and its session file
 
 ## Setup for both flows
 
-1. Use Node.js 22.23.4 or later in the 22.x line, 24.22.1 or later in the 24.x line, or 26.12.1 and later. Make sure the SDK is available at `../tron-mpp-sdk`.
-
-   Before the first build, ensure the **SDK's** `../tron-mpp-sdk/.env` exists. If it is missing, copy the SDK's `.env.example` to that path. Preserve any existing file. Set `TRON_SESSION_ESCROW_ADDRESS_NILE` there to the deployed Nile escrow address. If you already configured a Nile escrow under `TRON_SESSION_ESCROW_ADDRESS`, use that same address with the new key. See [Prepare a session](#prepare-a-session) for deployment requirements. The SDK build requires at least one configured escrow even when testing only charge.
-
-   Then build the SDK and install this app's dependencies:
+1. Use Node.js 22.23.4 or later in the 22.x line, 24.22.1 or later in the 24.x line, or 26.12.1 and later. From the app directory, install the locked dependencies and verify the SDK package:
 
    ```sh
-   cd ../tron-mpp-sdk
-   npm run build
-   cd ../tron-mpp-sdk-app-test
+   npm --prefix ../tron-mpp-sdk run build
    npm ci
+   npm ls @trondao/tron-mpp-sdk
    ```
 
-   Rebuild the SDK after changing its code or escrow address, then restart running app processes so they use the updated build.
+   The installed SDK should resolve to the sibling checkout. Verify with `realpath node_modules/@trondao/tron-mpp-sdk`.
 
-2. Back in the **app directory**, if you do not already have an app `.env` file, create one from the app's example:
+2. If you do not already have an app `.env` file, create one from the app's example:
 
    ```sh
    cp .env.example .env
@@ -175,21 +170,11 @@ Whenever this guide says a `*_PRIVATE_KEY` **wallet**, it means the address deri
 | `TRON_RELAYER_PRIVATE_KEY` wallet | Submits opening, top-up, settlement, and cooperative-close transactions and pays their TRX/resource costs. Can be separate from Bob's receiving wallet. |
 | `TRON_PERMIT2_ADDRESS` | Contract Alice approves to transfer authorized USDT from her wallet into escrow. Successful funding checks her signed permit and consumes its one-time nonce in Permit2. USDT moves directly from payer to escrow; Permit2 holds none of the deposit. |
 | `TRON_PERMIT2_SPENDER_ADDRESS` | Charge-only setting; unused by session intent. The escrow contract is the Permit2 spender for sessions. |
-| `TRON_SESSION_ESCROW_ADDRESS_NILE` | Contract holding channel deposits, paying the merchant, and refunding the payer. Set in the SDK's `.env` and embedded during its build. |
+| `TRON_SESSION_ESCROW_ADDRESS_NILE` | The Nile escrow address embedded in the local SDK build. The contract holds deposits, pays the merchant, and refunds the payer. |
 | `TRON_TOKEN_ADDRESS` | USDT token contract recording balances and allowances. |
 
-1. Reuse a compatible Nile `TronPaymentChannel` deployment, or deploy one separately from `../tron-mpp-sdk-contract`, using TRON-compiled bytecode, the configured Permit2 address, an allowlist containing the token, and a close grace period of at least 900 seconds. This app does not deploy it.
-2. Set `TRON_SESSION_ESCROW_ADDRESS_NILE=<deployed Nile escrow address>` in **`../tron-mpp-sdk/.env`** (copy the SDK's `.env.example` if needed; preserve an existing file). From the app directory, build the SDK:
-
-   ```sh
-   cd ../tron-mpp-sdk
-   npm run build
-   cd ../tron-mpp-sdk-app-test
-   ```
-
-   `cd` changes the working directory; `npm run build` validates and embeds the escrow address. These commands move no tokens. Rebuild the SDK and restart the app after changing SDK code or that address. The app does not configure or pass an escrow address; `session:inspect` displays it for diagnostics.
-
-3. In the **app's `.env`**, preserve the existing Nile host, token, Permit2, payer key, recipient, relayer key, and `MPP_SECRET_KEY`. Set `TRON_PAYEE_PRIVATE_KEY` to the key for `TRON_RECIPIENT_ADDRESS`; it can be omitted only when the relayer is already that merchant. Confirm these values for the walkthrough:
+1. Set `TRON_SESSION_ESCROW_ADDRESS_NILE` in the SDK’s `.env`, rebuild the SDK and restart the app. Use `session:inspect` to verify the expected escrow, allowed token, Permit2 and grace period.
+2. In the **app's `.env`**, preserve the existing Nile host, token, Permit2, payer key, recipient, relayer key, and `MPP_SECRET_KEY`. Set `TRON_PAYEE_PRIVATE_KEY` to the key for `TRON_RECIPIENT_ADDRESS`; it can be omitted only when the relayer is already that merchant. Confirm these values for the walkthrough:
 
    ```dotenv
    CREDENTIAL_TYPE=permit2
@@ -205,8 +190,8 @@ Whenever this guide says a `*_PRIVATE_KEY` **wallet**, it means the address deri
 
    These settings price a message at 0.1 USDT, open with a 1-USDT deposit, allow a further 1-USDT deposit, and cap total funding and cumulative authorization separately at 2 USDT. A default voucher update adds 0.4 USDT of cumulative authorization; a stream attempts up to four messages.
 
-4. Fund the `TRON_PAYER_PRIVATE_KEY` wallet with at least **2 Nile USDT** and sufficient Nile TRX/resources for approval. Fund the `TRON_RELAYER_PRIVATE_KEY` wallet with Nile TRX/resources for its sponsored transactions. Merchant authorization signatures alone require no TRX/resources. Both charge and session share the payer's token allowance to Permit2, so resolve pending payments before changing it.
-5. Use a fresh channel with no unresolved operations. Use a separate `SESSION_STATE_DIR` when changing wallets, token, escrow, or server port, and preserve previous journals. The balance examples assume Alice and Bob are different wallets. An escrow may hold other channels too; the escrow balances below refer only to this channel's remaining funds.
+3. Fund the `TRON_PAYER_PRIVATE_KEY` wallet with at least **2 Nile USDT** and sufficient Nile TRX/resources for approval. Fund the `TRON_RELAYER_PRIVATE_KEY` wallet with Nile TRX/resources for its sponsored transactions. Merchant authorization signatures alone require no TRX/resources. Both charge and session share the payer's token allowance to Permit2, so resolve pending payments before changing it.
+4. Use a fresh channel with no unresolved operations. Use a separate `SESSION_STATE_DIR` when changing wallets, token, escrow, or server port, and preserve previous journals. The balance examples assume Alice and Bob are different wallets. An escrow may hold other channels too; the escrow balances below refer only to this channel's remaining funds.
 
 #### Permit2 contract impact by command
 
@@ -561,6 +546,7 @@ The main requests for each command are:
 | `session:pay`, `session:stream` | `GET /session` returns 402 for the terms, then a signed GET normally returns 200. |
 | `session:settle` | `POST /session/settle` returns the operator action's result, normally 200; it does not first fetch a payment challenge. |
 | `session:reconcile` | `POST /session/reconcile` returns the recovery check's result, normally 200; it does not first fetch a payment challenge. |
+| `session:idempotency` | After a successful `session:pay`, sign a fresh request nonce for the same challenge and operation key. Expect HTTP 409 with the same spent total. |
 | `session:replay` | Resends the last successful request with its original method; a paid-request or opening replay normally returns 409, while a repeated voucher update can return 200. |
 | `session:retry` | Resends a saved HTTP request and logs its result; an expired management request may first fetch a fresh 402 challenge. Checking a saved payer-transaction hash makes no session-server request. |
 | `session:inspect`, `session:approve`, `session:revoke`, `session:request-close`, `session:withdraw` | Make no session-server request: they read local state or communicate directly with TRON. Check their output in the client terminal. |
@@ -641,7 +627,7 @@ The tokens are held in escrow; the merchant has received no payment yet. Opening
 
 - **`session:retry` — Continue an operation whose outcome is still unresolved.** For a pending server request, it resends the saved credential; for a payer transaction with a saved hash, it checks that transaction's confirmation. It does not create a second deposit or broadcast the payer transaction again. It needs a saved pending operation; an expired paid request or a submission with no known hash requires investigation before continuing. **Local files:** Reads the pending request or payer transaction from `client.json` and updates or clears it as recovery progresses. An HTTP retry may also update `server.json`; checking a payer-transaction hash does not contact the server.
 
-- **`session:reconcile` — Ask the server to check its records against a known transaction's outcome.** It checks saved funding, settlement, or close information and can resolve accounting when confirmation is available. This operator command requires `MPP_SECRET_KEY`; it sends no blockchain transaction and does not deliver content. HTTP 200 means the check ran: inspect the returned operation and channel state to see whether recovery is complete. A funding recovery may still need `session:retry`; the built-in adapter cannot automatically confirm an external forced withdrawal in server accounting. **Local files:** Reads the channel ID and any pending funding credential from `client.json`. The server may update `server.json`; the client may clear an acknowledged pending request in `client.json`, but does not replace its saved receipt.
+- **`session:reconcile` — Ask the server to check its records against a known transaction's outcome.** It checks saved funding, settlement, or close information and can resolve accounting when confirmation is available. This operator command requires `MPP_SECRET_KEY`; it sends no blockchain transaction and does not deliver content. HTTP 200 means the check ran: inspect the returned operation and channel state to see whether recovery is complete. A funding recovery may still need `session:retry`; with `MIN_CONFIRMATIONS=1`, reconciliation closes server accounting once the solidity node reports finalization. **Local files:** Reads the channel ID and any pending funding credential from `client.json`. The server may update `server.json`; the client may clear an acknowledged pending request in `client.json`, but does not replace its saved receipt.
 
 #### Recover funds without a cooperative merchant
 
@@ -753,4 +739,4 @@ npm run session:reconcile
 
 **Local files:** Reads the channel ID and any pending funding credential from `client.json`. The server may update `server.json`; the client may clear an acknowledged pending request in `client.json`, but does not replace its saved receipt.
 
-Checks server accounting without moving funds; this command needs the session server. The built-in adapter cannot automatically confirm an external forced withdrawal in server accounting, so on-chain finalization may coexist with server records that remain open. See [Session testing](docs/SESSION_TESTING.md) for recovery details and adapter limitations.
+Checks server accounting without moving funds; this command needs the session server. With the default confirmation policy, repeat reconciliation once the solidity node reports finalization and check `state.closed`. See [Session testing](docs/SESSION_TESTING.md) for recovery details and adapter limitations.
