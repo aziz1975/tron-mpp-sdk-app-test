@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { createAppServer } from '../src/app.js'
+import { createPaymentClientMethod } from '../src/payment-client.js'
 import { test } from 'node:test'
-import { Credential, Receipt } from 'mppx'
+import { Challenge, Credential, Receipt } from 'mppx'
 import { Mppx } from '@trondao/tron-mpp-sdk/client'
 import { normalizeAddress } from '@trondao/tron-mpp-sdk'
-import { fixture, token, recipient, chainId } from './helpers.js'
+import { simulatedTransport, serverConfig, clientConfig, fixture, token, recipient, chainId } from './helpers.js'
 
 test('TRC-20 charge app HTTP integration', async t => {
   const f = await fixture(); t.after(f.close)
@@ -95,3 +98,55 @@ test('TRC-20 charge app HTTP integration', async t => {
     })
   }
 })
+
+for (const lostResponse of [false, true]) {
+  test(`a purchase survives both restarts with one broadcast (lost success response: ${lostResponse})`, async t => {
+    const sim = simulatedTransport(), config = serverConfig()
+    let server = createAppServer(config, sim.transport)
+    const listen = async (port: number) => {
+      server.prependListener('request', (_req, res) => res.setHeader('connection', 'close'))
+      server.listen(port, '127.0.0.1')
+      await once(server, 'listening')
+    }
+    const stop = () => new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve()))
+    await listen(0)
+    t.after(stop)
+    const address = server.address()
+    assert.ok(address && typeof address === 'object')
+    const clientOptions = { ...clientConfig(), serverUrl: `http://127.0.0.1:${address.port}` }
+    const first = createPaymentClientMethod(clientOptions, sim.transport)
+    sim.flags.pending = true
+    const pending = await first.purchase('client')
+    first.close()
+    assert.equal(pending.response.status, 503)
+    assert.equal(Credential.deserialize(pending.authorization).challenge.request.externalId, pending.id)
+    sim.flags.pending = false
+    if (lostResponse) {
+      // The origin accepted the request, but the client never saved the response.
+      assert.equal((await fetch(pending.url, { headers: { authorization: pending.authorization } })).status, 200)
+    }
+    await stop()
+    server = createAppServer(config, sim.transport)
+    await listen(address.port)
+    const restarted = createPaymentClientMethod(clientOptions, sim.transport)
+    t.after(restarted.close)
+    const fresh = Challenge.fromResponse(await fetch(pending.url), { methods: [restarted.method] })
+    assert.equal(fresh.request.externalId, pending.id)
+    await assert.rejects(restarted.method.createCredential({ challenge: fresh }), { status: 503 })
+    const retry = await restarted.purchase('client')
+    assert.equal(retry.response.status, 200)
+    assert.equal(retry.id, pending.id)
+    assert.equal(retry.authorization, pending.authorization)
+    assert.equal(Receipt.fromResponse(retry.response).externalId, retry.id)
+    assert.equal((await restarted.purchase('client', retry.id)).cached, true)
+    assert.equal((await fetch(retry.url, { headers: { authorization: retry.authorization } })).status, 402)
+    const foreign = new URL('/premium/receipt?orderId=another-order', retry.url)
+    assert.equal((await fetch(foreign, { headers: { authorization: retry.authorization } })).status, 404)
+    assert.equal(sim.counters.signatures, 1)
+    assert.equal(sim.counters.broadcasts, 1)
+    const next = await restarted.purchase('client')
+    assert.notEqual(next.id, retry.id)
+    assert.equal(next.response.status, 200)
+    assert.equal(sim.counters.broadcasts, 2)
+  })
+}

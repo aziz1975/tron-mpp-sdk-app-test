@@ -197,14 +197,14 @@ if the merchant server is unavailable:
 ```sh
 npm run session:request-close
 npm run session:inspect
-# Wait for the escrow's reported grace period (at least 900 seconds).
+# Wait for the escrow's reported grace period (at least 600 seconds).
 npm run session:withdraw
 # Reconcile once the solidity node reports the finalized channel:
 npm run session:reconcile
 ```
 
 With `MIN_CONFIRMATIONS=1`, expect `state.closed=true` after the solidified snapshot catches up.
-The payer pays resources for these transactions. Withdraw is simulated first, so
+While the server is running, its watcher can settle the highest accepted voucher before withdrawal. The payer pays resources for the close request and withdrawal. Withdraw is simulated first, so
 an unelapsed grace period is rejected before broadcast. During the wait, a
 standalone `session:topup` is permitted and preserves the close deadline;
 vouchers, merged funding, and new service remain unavailable. Refunds always go

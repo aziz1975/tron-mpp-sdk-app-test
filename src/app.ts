@@ -1,5 +1,9 @@
 import { createServer } from 'node:http'
-import { Mppx, Store, tron } from '@trondao/tron-mpp-sdk/server'
+import { createHash, randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+import { Credential } from 'mppx'
+import { chargeStore, validOrderId } from './charge-store.js'
+import { Mppx, tron } from '@trondao/tron-mpp-sdk/server'
 import { createChargeAdapter, createTronWebTransport, type TronTransport } from '@trondao/tron-mpp-sdk/tronweb'
 import type { ServerConfig } from './config.js'
 import { createTronWeb } from './tron.js'
@@ -8,14 +12,12 @@ export function createAppServer(config: ServerConfig, transport: TronTransport =
   const adapter = createChargeAdapter(transport, {
     timeoutMs: config.transactionTimeoutMs, pollIntervalMs: config.pollIntervalMs, minConfirmations: config.minConfirmations,
   })
+  const store = chargeStore(join(config.chargeStateDir, 'server.sqlite'))
   const payment = Mppx.create({ secretKey: config.mppSecretKey, methods: [tron.charge({
     adapter, chainId: config.chainId, currency: config.tokenAddress, recipient: config.recipientAddress,
-    credentialTypes: [config.credentialType], ...(config.permit2 ? { permit2: config.permit2 } : {}), store: Store.memory(),
+    credentialTypes: [config.credentialType], ...(config.permit2 ? { permit2: config.permit2 } : {}), store,
   })] })
-  const paidRoute = Mppx.toNodeListener(payment.charge({
-    amount: config.paymentAmountAtomic, description: 'TRC-20 charge integration test',
-  }))
-  return createServer(async (request, response) => {
+  const server = createServer(async (request, response) => {
     const startedAt = performance.now()
     const hasAuthorization = Boolean(request.headers.authorization)
     try {
@@ -32,13 +34,42 @@ export function createAppServer(config: ServerConfig, transport: TronTransport =
           credentialType: config.credentialType, ...(config.permit2 ? { permit2: config.permit2 } : {}) }))
         return
       }
-      if (request.method !== 'GET' || url.pathname !== '/premium') {
+      const receiptOnly = request.method === 'GET' && url.pathname === '/premium/receipt'
+      if (!receiptOnly && (request.method !== 'GET' || url.pathname !== '/premium')) {
         response.writeHead(404, { 'content-type': 'application/json' })
         response.end(JSON.stringify({ error: 'Not found' }))
         return
       }
+      const selected = url.searchParams.getAll('orderId')
+      if (selected.length > 1 || (selected.length && !validOrderId(selected[0]))) {
+        response.writeHead(400).end('Invalid order ID.')
+        return
+      }
+      // Bare /premium clients echo their server-issued order in the signed challenge.
+      let echoed: unknown
+      if (request.headers.authorization) {
+        try { echoed = Credential.deserialize(request.headers.authorization).challenge.request.externalId }
+        catch { /* The SDK returns the protocol error for malformed credentials. */ }
+      }
+      const externalId = selected[0] ?? (validOrderId(echoed) ? echoed : randomUUID())
+      const receiptKey = request.headers.authorization
+        ? `app:charge:receipt:${externalId}:${createHash('sha256').update(request.headers.authorization).digest('hex')}` : undefined
+      if (receiptOnly) {
+        const receipt = receiptKey && await store.get(receiptKey)
+        response.setHeader('Cache-Control', 'no-store')
+        if (typeof receipt !== 'string') { response.writeHead(404).end(); return }
+        response.writeHead(200, { 'payment-receipt': receipt, 'content-type': 'application/json' })
+        response.end(JSON.stringify({ message: 'Recovered the receipt for the original payment.', orderId: externalId }))
+        return
+      }
+      const paidRoute = Mppx.toNodeListener(payment.charge({
+        amount: config.paymentAmountAtomic, description: 'TRC-20 charge integration test', externalId,
+      }))
       const result = await paidRoute(request, response)
       if (result.status !== 200) return
+      const receipt = response.getHeader('payment-receipt')
+      if (!receiptKey || typeof receipt !== 'string') throw new Error('Missing verified charge receipt.')
+      await store.put(receiptKey, receipt)
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(JSON.stringify({
         message: 'TRC-20 payment verified. Premium content unlocked.', network: 'nile', currency: config.tokenAddress,
@@ -46,8 +77,13 @@ export function createAppServer(config: ServerConfig, transport: TronTransport =
       }))
     } catch (error) {
       console.error(error)
-      if (!response.headersSent) response.writeHead(500, { 'content-type': 'application/json' })
+      if (!response.headersSent) {
+        response.removeHeader('payment-receipt')
+        response.writeHead(500, { 'content-type': 'application/json' })
+      }
       if (!response.writableEnded) response.end(JSON.stringify({ error: 'Internal server error' }))
     }
   })
+  server.once('close', () => store.close())
+  return server
 }

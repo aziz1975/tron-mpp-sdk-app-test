@@ -1,4 +1,5 @@
 import { chains, normalizeAddress, TokenAddressSchema } from '@trondao/tron-mpp-sdk'
+import { resolve } from 'node:path'
 import { TronWeb } from 'tronweb'
 import type { Address } from 'viem'
 
@@ -46,6 +47,7 @@ export function loadSharedConfig() {
     spender: address('TRON_PERMIT2_SPENDER_ADDRESS', true),
   } : undefined
   return {
+    chargeStateDir: resolve(process.env.CHARGE_STATE_DIR?.trim() || '.data/charge'),
     credentialType: credentialType as 'transaction' | 'permit2',
     permit2,
     chainId: chains.nile,

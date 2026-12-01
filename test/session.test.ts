@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { createSessionApp } from '../src/session-app.js'
 import { SessionTestClient } from '../src/session-payment-client.js'
 import { acquireLock, fileStore, readJson } from '../src/session-storage.js'
 import { loadSessionClientConfig, loadSessionServerConfig } from '../src/session-config.js'
@@ -239,4 +240,24 @@ test('session configuration validates credential mode and merchant signing', () 
     assert.throws(loadSessionServerConfig, /positive/)
     delete process.env.SESSION_MAX_CUMULATIVE_ATOMIC
   } finally { process.env = previous }
+})
+
+test('shutdown stops the watcher and upgrade restores an unindexed active channel', async t => {
+  const f = await sessionFixture()
+  const opened = await f.client.execute('open')
+  assert.equal(opened.status, 200)
+  assert.equal((await f.client.execute('voucher')).status, 200)
+  const cleanup = t.mock.method(f.manager, 'cleanup')
+  await f.close()
+  assert.equal(cleanup.mock.callCount(), 1)
+  const store = fileStore(join(f.config.stateDir, 'server.json'))
+  for (const key of store.keys()) {
+    if (key.startsWith('app:watch-index:') || key.startsWith('tron:session:active:')) await store.delete(key)
+  }
+  const id = f.client.channelId!
+  f.channels.get(id)!.closeRequestedAt = f.flags.now.toString()
+  const app = await createSessionApp(f.serverConfig, { adapter: f.manager.parameters.adapter, store })
+  t.after(() => app.manager.cleanup())
+  await app.manager.maintain()
+  assert.equal(f.counters.settle, 1)
 })

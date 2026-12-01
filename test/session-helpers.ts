@@ -5,8 +5,8 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { TronWeb } from 'tronweb'
-import { parseAbi, decodeFunctionData, encodeAbiParameters, encodeFunctionData, keccak256, toBytes, type Address, type Hex } from 'viem'
-import { Session, computeChannelId, recoverSigner, payeeAuthorizationTypedData, voucherTypedData, zeroAddress } from '@trondao/tron-mpp-sdk'
+import { parseAbi, toFunctionSignature, decodeFunctionData, encodeAbiParameters, encodeFunctionData, keccak256, toBytes, type Address, type Hex } from 'viem'
+import { Session, normalizeAddress, computeChannelId, recoverSigner, payeeAuthorizationTypedData, voucherTypedData, zeroAddress } from '@trondao/tron-mpp-sdk'
 import { createTronWebTransport, escrowAbi, type TronTransport, type TransactionReceipt } from '@trondao/tron-mpp-sdk/tronweb'
 import { createSessionApp } from '../src/session-app.js'
 import { serverAdapter, sessionViews } from '../src/session-chain.js'
@@ -48,6 +48,7 @@ export async function sessionFixture() {
     const tw = new TronWeb({ fullHost: common.fullHost, privateKey: ownerKey })
     const owner = createTronWebTransport(tw, { chainId }).payer!
     const sign = signing(ownerKey)
+    const prepared = new Map<string, { hash: Hex; from: Address; to: Address; data: Hex }>()
     return { chainId, payer: owner, signTypedData: async data => { counters.signatures++; return sign(data) },
       async call(to, data) {
         const decoded = decodeFunctionData({ abi: [...escrowAbi, ...sessionViews, ...escrowViews], data })
@@ -74,10 +75,33 @@ export async function sessionFixture() {
           default: return '0x'
         }
       },
-      async send(to, data) {
+      async checkFunctions(address, signatures) {
+        assert.equal(address, escrow)
+        const functions = escrowAbi.map(item => toFunctionSignature(item))
+        for (const signature of signatures) assert(functions.includes(signature))
+      },
+      async signTransaction(to, data) {
+        const hash = `0x${(++sequence).toString(16).padStart(64, '0')}` as Hex
+        prepared.set(hash, { hash, from: normalizeAddress(owner), to, data })
+        return hash
+      },
+      async inspectTransaction(envelope, expectedPayer) {
+        const tx = prepared.get(envelope)
+        assert(tx)
+        if (expectedPayer) assert.equal(tx.from, expectedPayer)
+        return tx
+      },
+      async send(to, data, _from, onPrepared) {
+        const envelope = await this.signTransaction(to, data)
+        const { hash } = await this.inspectTransaction(envelope)
+        await onPrepared?.(hash)
+        return this.broadcast(envelope)
+      },
+      async broadcast(envelope) {
+        const { hash, to, data } = await this.inspectTransaction(envelope)
+        if (receipts.has(hash)) return hash
         const { functionName, args: typed } = decodeFunctionData({ abi: [...escrowAbi, ...sessionViews, ...escrowViews], data })
         const args = typed as readonly unknown[]
-        const hash = `0x${(++sequence).toString(16).padStart(64, '0')}` as Hex
         let logs: NonNullable<TransactionReceipt['log']> = []
         if (to === token && functionName === 'approve') { allowance = args[1] as bigint; counters.payerSends++ }
         else if (functionName === 'openWithPermit2' || functionName === 'topUpWithPermit2') {
@@ -115,7 +139,6 @@ export async function sessionFixture() {
         return hash
       },
       info: async hash => flags.pending ? {} : receipts.get(hash) ?? {}, blockNumber: async () => 1,
-      inspectTransaction: async () => { throw new Error('No transaction credentials') }, signTransaction: async () => { throw new Error('No transaction credentials') }, broadcast: async () => { throw new Error('No raw broadcast') },
     }
   }
   const adapter = serverAdapter(serverConfig, transportFor(relayerKey), payeeSign)

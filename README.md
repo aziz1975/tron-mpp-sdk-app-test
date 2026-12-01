@@ -13,7 +13,7 @@ The default token is Nile USDT (`TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf`). Payments 
 - **The SDK** provides the TRON payment methods, challenge and credential handling, signature and payment verification, receipts, and session accounting and management. The app connects the SDK to TRON and provides storage for its records.
 - **TRON contracts** hold or transfer the tokens. In a session, the separately deployed escrow holds the deposit until settlement or refund.
 
-The app is a test harness. Its charge journal is in memory, and its session files are for a single local process. A production service needs suitable shared, persistent storage and recovery for its own content delivery.
+The app is a test harness. Charge clients and servers keep separate SQLite journals under `.data/charge` (override with `CHARGE_STATE_DIR`). Session files are for a single local process. A production service needs suitable shared, persistent storage and recovery for its own content delivery.
 
 ## Setup for both flows
 
@@ -98,7 +98,7 @@ For example, imagine **Alice buys an article from Bob's website for 1 USDT**:
 4. Run `npm run charge:approve` to give Permit2 an allowance equal to `MAX_PAYMENT_AMOUNT_ATOMIC` (1 USDT in this example). This sends an on-chain transaction but does not transfer tokens. If a different nonzero allowance exists, run `npm run charge:revoke` first, then approve. Run `npm run charge:inspect` again and check `allowanceCoversClientCap` is `true`.
 5. Start `npm run charge:server` in terminal 1 and leave it running. Restart it after changing `.env`.
 6. In terminal 2, run `npm run charge:challenge`. This checks the HTTP 402 payment terms without signing or paying. Confirm the output shows `intent: "charge"` and `credentialTypes: ["permit2"]`.
-7. Run `npm run charge:client` in terminal 2. The payer signs the authorization and the relayer submits it. A successful **live Nile payment** returns HTTP 200, a receipt, and a confirmed transaction hash. Each successful run makes a new payment; with these settings, it is 1 USDT.
+7. Run `npm run charge:client` in terminal 2. The payer signs the authorization and the relayer submits it. A successful **live Nile payment** returns HTTP 200, a receipt, and a confirmed transaction hash. After a confirmed result, the next invocation without an order ID starts a new purchase. With these settings each purchase is 1 USDT.
 8. Run `npm run charge:inspect` again. If the payer and recipient are different wallets, their balances should have decreased and increased respectively by 1 USDT (1,000,000 atomic units). You can also look up the transaction hash on [Nile Tronscan](https://nile.tronscan.org/).
 
 The inspection output includes:
@@ -118,13 +118,13 @@ Run each with `npm run`, for example `npm run charge:client`.
 
 - `charge:server` — starts the charge server.
 - `charge:challenge` — checks and prints the payment terms without paying.
-- `charge:client` — makes one live payment and requests the content.
+- `charge:client` — starts a purchase or resumes its pending order. To supply an order ID, run `npm run charge:client -- invoice-42`. Reusing a completed ID returns the saved result.
 - `charge:inspect` — reads Permit2 and token details, balances, and allowance.
 - `charge:approve` — sets the token allowance for Permit2; it sends a transaction.
 - `charge:revoke` — clears the token allowance for Permit2; it sends a transaction.
 - `charge:replay` — makes a **separate live payment**, then resends the same credential to test replay protection. Expect the first request to return 200 and the replay to return 402, without a second transfer. In Permit2 mode, ensure enough allowance remains first.
 
-If a charge returns 503 or its result is uncertain, keep the server running and investigate the original transaction before starting another payment. `charge:client` creates a new credential every time. The SDK also exposes reconciliation for operator recovery.
+If a charge returns 503 or its response is lost, rerun the same command with the same state directory and order arguments. The client looks up a saved receipt with the original credential, or resubmits that credential while the challenge is active. The server preserves replay protection across restarts. A recovered receipt confirms payment and does not deliver the protected content again. If the signed challenge has expired and no receipt is available, investigate the original transaction before starting a new purchase.
 
 ## Session intent: pay for multiple messages
 
@@ -268,7 +268,7 @@ npm run session:server
 
 **Local files:** Loads `server.json` at startup, holds `server.lock`, and persists session updates to `server.json` while handling requests.
 
-Checks the escrow's Permit2, token allowlist, grace period, and signing domains, then starts the merchant's service. No transaction is broadcast and no USDT moves. Leave this terminal running. If the charge server occupies port 3001, stop it or configure a different session port.
+Checks the escrow's Permit2, token allowlist, grace period, and signing domains, then starts the merchant's service and forced-close watcher. During a forced-close grace period, the watcher can settle an outstanding signed voucher. Leave this terminal running. If the charge server occupies port 3001, stop it or configure a different session port.
 
 In terminal 2, from the app directory:
 
@@ -284,7 +284,7 @@ npm run session:inspect
 
 **Local files:** Reads the channel ID, pending operation, and latest saved receipt from `client.json`. Changes neither journal and does not read the live server accounting in `server.json`.
 
-Reads the payer's balance, Permit2 allowance, escrow details, saved channel, and pending operations without signing or broadcasting. Confirm the intended escrow and a grace period of at least 900 seconds.
+Reads the payer's balance, Permit2 allowance, escrow details, saved channel, and pending operations without signing or broadcasting. Confirm the intended escrow and a grace period of at least 600 seconds.
 
 ```sh
 npm run session:challenge
@@ -569,7 +569,7 @@ When reading the output, keep these amounts separate:
 
 #### Start the server and check the setup
 
-- **`session:server` — Start the merchant's session service.** It checks that the SDK's escrow matches the configured token, Permit2, network, and signing domains, then listens on `SESSION_PORT`. Leave it running while using commands that contact the server. It logs each completed HTTP request, including 402 challenges and successful 200 responses. Starting the server sends no blockchain transaction. **Local files:** Loads `server.json` at startup, holds `server.lock`, and persists session updates to `server.json` while handling requests.
+- **`session:server` — Start the merchant's session service.** It checks that the SDK's escrow matches the configured token, Permit2, network, and signing domains, then listens on `SESSION_PORT`. Leave it running while using commands that contact the server. It logs each completed HTTP request, including 402 challenges and successful 200 responses. On upgrade the app registers active channels from the existing server journal with the forced-close watcher. **Local files:** Loads `server.json` at startup, holds `server.lock`, and persists session updates to `server.json` while handling requests.
 
 - **`session:inspect` — See the current setup and saved channel.** It reads the payer's token balance, Permit2 allowance, escrow details, channel state, most recent saved receipt, and any unresolved operation. Addresses are displayed in Base58. It reads TRON and the local journal directly, so the session server does not need to be running. It signs nothing and sends no blockchain transaction. **Local files:** Reads the channel ID, pending operation, and latest saved receipt from `client.json`. Changes neither journal and does not read the live server accounting in `server.json`.
 
@@ -649,7 +649,7 @@ npm run session:server
 
 **Local files:** Loads `server.json` at startup, holds `server.lock`, and persists session updates to `server.json` while handling requests.
 
-Reloads the saved accounting and resumes service. Restarting itself transfers no USDT and submits no transaction. Continue the lifecycle and check that the channel, spending, and replay records are retained.
+Reloads the saved accounting and resumes service. The forced-close watcher resumes on startup and can settle an outstanding voucher during its grace period. Continue the lifecycle and check that the channel, spending, and replay records are retained.
 
 #### Recover an uncertain operation
 

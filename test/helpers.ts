@@ -1,4 +1,7 @@
 import { mock } from 'node:test'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { once } from 'node:events'
 import { Challenge } from 'mppx'
 import { TronWeb, utils, type Types } from 'tronweb'
@@ -21,7 +24,7 @@ const transferTopic = keccak256(toBytes('Transfer(address,address,uint256)')).sl
 const word = (address: Address) => address.slice(2).toLowerCase().padStart(64, '0')
 
 export function serverConfig(amount = '1000000'): ServerConfig {
-  return { chainId, fullHost: 'http://127.0.0.1:1', tronProApiKey: undefined, tokenAddress: token, recipientAddress: recipient,
+  return { chargeStateDir: mkdtempSync(join(tmpdir(), 'charge-test-')), chainId, fullHost: 'http://127.0.0.1:1', tronProApiKey: undefined, tokenAddress: token, recipientAddress: recipient,
     credentialType: 'transaction', permit2: undefined, relayerPrivateKey: undefined,
     transactionTimeoutMs: 25, pollIntervalMs: 1, minConfirmations: 1, port: 0,
     mppSecretKey: 'local-test-secret-0123456789abcdef', paymentAmountAtomic: amount }

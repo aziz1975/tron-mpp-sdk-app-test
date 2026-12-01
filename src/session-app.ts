@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { timingSafeEqual } from 'node:crypto'
 import { join } from 'node:path'
 import { Credential, Receipt, type Store } from 'mppx'
-import { Bytes32Schema, Session } from '@trondao/tron-mpp-sdk'
+import { Bytes32Schema, normalizeAddress, Session } from '@trondao/tron-mpp-sdk'
 import { Mppx, tron, needVoucherEvent, receiptEvent, type SessionState } from '@trondao/tron-mpp-sdk/server'
 import { acquireLock, fileStore } from './session-storage.js'
 import { configuredSession, nodeTransport, serverAdapter } from './session-chain.js'
@@ -33,10 +33,32 @@ async function body(request: IncomingMessage): Promise<Record<string, unknown>> 
 export async function createSessionApp(config: SessionServerConfig, dependencies: { adapter?: Session.Adapter; store?: Store.AtomicStore } = {}) {
   if (!dependencies.adapter) await configuredSession(config, nodeTransport(config, config.relayerPrivateKey)).inspect()
   const release = dependencies.store ? () => {} : acquireLock(join(config.stateDir, 'server.lock'))
+  let cleanup = release
   try {
+    const store = dependencies.store ?? fileStore(join(config.stateDir, 'server.json'))
     const method = tron.session({ adapter: dependencies.adapter ?? serverAdapter(config), currency: config.tokenAddress,
       recipient: config.recipientAddress, credentialTypes: [config.credentialType], permit2Contract: config.permit2Address,
-      verifiedCurrencies: config.verifiedCurrencies, chargeOnVerify: false, store: dependencies.store ?? fileStore(join(config.stateDir, 'server.json')) })
+      verifiedCurrencies: config.verifiedCurrencies, chargeOnVerify: false, store })
+    cleanup = () => { method.manager.cleanup(); release() }
+    // The old file journal stored channels before the SDK had a default watcher.
+    if ('keys' in store && typeof store.keys === 'function') {
+      const adapter = method.manager.parameters.adapter
+      const prefix = `tron:session:${adapter.chainId}:${normalizeAddress(adapter.escrowContract).toLowerCase()}:`
+      const migrated = `app:watch-index:v1:${prefix}${config.recipientAddress}:${config.tokenAddress}`
+      if (!await store.get(migrated)) {
+        for (const key of store.keys() as string[]) {
+          if (!key.startsWith(prefix)) continue
+          const id = Bytes32Schema.safeParse(key.slice(prefix.length))
+          if (!id.success) continue
+          const state = await method.manager.state(id.data)
+          if (!state || state.closed) continue
+          const channel = await adapter.channel(id.data)
+          if (channel && normalizeAddress(channel.payee) === normalizeAddress(config.recipientAddress) &&
+              normalizeAddress(channel.token) === normalizeAddress(config.tokenAddress)) await method.manager.watchChannel(id.data)
+        }
+        await store.put(migrated, true)
+      }
+    }
     const payment = Mppx.create({ secretKey: config.mppSecretKey, methods: [method] })
     const paid = Mppx.toNodeListener(payment.session({ amount: config.unitAmount, unitType: 'message', suggestedDeposit: config.deposit }))
     const server = createServer(async (request, response) => {
@@ -118,7 +140,7 @@ export async function createSessionApp(config: SessionServerConfig, dependencies
         else response.end()
       }
     })
-    server.once('close', release); server.once('error', release)
+    server.once('close', cleanup); server.once('error', cleanup)
     return { server, manager: method.manager }
-  } catch (error) { release(); throw error }
+  } catch (error) { cleanup(); throw error }
 }

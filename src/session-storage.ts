@@ -37,7 +37,7 @@ export function acquireLock(path: string): () => void {
   throw new Error(`Cannot acquire lock: ${path}`)
 }
 /** File persistence plus serialized atomic updates for this single-process harness. */
-export function fileStore(path: string): Store.AtomicStore {
+export function fileStore(path: string): Store.AtomicStore & { keys(): string[] } {
   const existing = readJson(path)
   if (existing !== null && (typeof existing !== 'object' || Array.isArray(existing))) throw new Error('Invalid session server journal.')
   let data = (existing ?? {}) as Record<string, unknown>
@@ -57,7 +57,7 @@ export function fileStore(path: string): Store.AtomicStore {
     tail = run.then(() => {}, () => {})
     return run
   }
-  return { update, get: async key => { await tail; return structuredClone(data[key] ?? null) },
+  return { keys: () => Object.keys(data), update, get: async key => { await tail; return structuredClone(data[key] ?? null) },
     put: (key, value) => update(key, () => ({ op: 'set', value, result: undefined })),
     delete: key => update(key, () => ({ op: 'delete', result: undefined })),
   }
