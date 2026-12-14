@@ -8,15 +8,22 @@ import { createChargeAdapter, createTronWebTransport, type TronTransport } from 
 import type { ServerConfig } from './config.js'
 import { createTronWeb } from './tron.js'
 
-export function createAppServer(config: ServerConfig, transport: TronTransport = createTronWebTransport(createTronWeb({ ...config, privateKey: config.relayerPrivateKey }), { chainId: config.chainId })) {
+export async function createAppServer(config: ServerConfig, transport: TronTransport = createTronWebTransport(createTronWeb({ ...config, privateKey: config.relayerPrivateKey }), { chainId: config.chainId })) {
   const adapter = createChargeAdapter(transport, {
     timeoutMs: config.transactionTimeoutMs, pollIntervalMs: config.pollIntervalMs, minConfirmations: config.minConfirmations,
   })
   const store = chargeStore(join(config.chargeStateDir, 'server.sqlite'))
-  const payment = Mppx.create({ secretKey: config.mppSecretKey, methods: [tron.charge({
+  const chargeMethod = tron.charge({
     adapter, chainId: config.chainId, currency: config.tokenAddress, recipient: config.recipientAddress,
     credentialTypes: [config.credentialType], ...(config.permit2 ? { permit2: config.permit2 } : {}), store,
-  })] })
+  })
+  try {
+    await chargeMethod.ready
+  } catch (error) {
+    store.close()
+    throw error
+  }
+  const payment = Mppx.create({ secretKey: config.mppSecretKey, methods: [chargeMethod] })
   const server = createServer(async (request, response) => {
     const startedAt = performance.now()
     const hasAuthorization = Boolean(request.headers.authorization)

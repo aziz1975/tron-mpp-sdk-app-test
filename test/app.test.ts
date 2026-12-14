@@ -8,6 +8,12 @@ import { Mppx } from '@trondao/tron-mpp-sdk/client'
 import { normalizeAddress } from '@trondao/tron-mpp-sdk'
 import { simulatedTransport, serverConfig, clientConfig, fixture, token, recipient, chainId } from './helpers.js'
 
+test('charge server startup rejects an invalid token contract', async () => {
+  const { transport } = simulatedTransport()
+  transport.checkToken = async () => { throw new Error('Invalid token contract') }
+  await assert.rejects(createAppServer(serverConfig(), transport), /Invalid token contract/)
+})
+
 test('TRC-20 charge app HTTP integration', async t => {
   const f = await fixture(); t.after(f.close)
   await t.test('health, routing and atomic token challenge', async () => {
@@ -35,7 +41,7 @@ test('TRC-20 charge app HTTP integration', async t => {
     const receipt = Receipt.fromResponse(response)
     assert.equal(receipt.status, 'success')
     assert.equal(receipt.method, 'tron')
-    assert.match(receipt.reference, /^0x[0-9a-f]{64}$/)
+    assert.match(receipt.reference, /^[0-9a-f]{64}$/)
   })
   await t.test('automatic 402 -> signed transfer -> paid fetch', async () => {
     const client = Mppx.create({ methods: [f.method], polyfill: false })
@@ -102,7 +108,7 @@ test('TRC-20 charge app HTTP integration', async t => {
 for (const lostResponse of [false, true]) {
   test(`a purchase survives both restarts with one broadcast (lost success response: ${lostResponse})`, async t => {
     const sim = simulatedTransport(), config = serverConfig()
-    let server = createAppServer(config, sim.transport)
+    let server = await createAppServer(config, sim.transport)
     const listen = async (port: number) => {
       server.prependListener('request', (_req, res) => res.setHeader('connection', 'close'))
       server.listen(port, '127.0.0.1')
@@ -126,7 +132,7 @@ for (const lostResponse of [false, true]) {
       assert.equal((await fetch(pending.url, { headers: { authorization: pending.authorization } })).status, 200)
     }
     await stop()
-    server = createAppServer(config, sim.transport)
+    server = await createAppServer(config, sim.transport)
     await listen(address.port)
     const restarted = createPaymentClientMethod(clientOptions, sim.transport)
     t.after(restarted.close)

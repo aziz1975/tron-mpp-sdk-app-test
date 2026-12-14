@@ -61,6 +61,8 @@ The charge server protects `GET /premium` on the port set by `PORT` (3001 in `.e
 
 The SDK checks the payment and confirms the token transfer before the app returns its example content. Charge does not use a session escrow.
 
+For both credential types, the `reference` field in each new charge receipt contains the TRON transaction ID as 64 lowercase hexadecimal characters without a `0x` prefix.
+
 ### Charge sequence
 
 ```mermaid
@@ -116,7 +118,7 @@ The inspection output includes:
 
 Run each with `npm run`, for example `npm run charge:client`.
 
-- `charge:server` — starts the charge server.
+- `charge:server` — verifies that `TRON_FULL_HOST` connects to Nile and that `TRON_TOKEN_ADDRESS` points to a deployed contract. If either check fails, the server exits before listening for HTTP requests.
 - `charge:challenge` — checks and prints the payment terms without paying.
 - `charge:client` — starts a purchase or resumes its pending order. To supply an order ID, run `npm run charge:client -- invoice-42`. Reusing a completed ID returns the saved result.
 - `charge:inspect` — reads Permit2 and token details, balances, and allowance.

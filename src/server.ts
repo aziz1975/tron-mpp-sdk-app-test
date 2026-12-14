@@ -5,7 +5,7 @@ import { assertTronNetwork } from './tron.js'
 
 const config = loadServerConfig()
 await assertTronNetwork(config)
-const server = createAppServer(config)
+const server = await createAppServer(config)
 server.listen(config.port, '127.0.0.1', () => {
   console.log(`TRC-20 MPP test server listening at http://127.0.0.1:${config.port}`)
   console.log(`Paid endpoint: ${config.paymentAmountAtomic} token atomic units at /premium`)

@@ -58,7 +58,7 @@ test('Permit2-only charge signs off-chain, relays once, verifies transfer, and r
     blockNumber: async () => 100,
   }
   const config = { ...serverConfig(), credentialType: 'permit2' as const, permit2: { address: permit2, spender }, relayerPrivateKey: relayerKey }
-  const server = createAppServer(config, transport)
+  const server = await createAppServer(config, transport)
   server.listen(0, '127.0.0.1'); await once(server, 'listening')
   t.after(() => new Promise<void>((resolve, reject) => {
     server.close(error => error ? reject(error) : resolve()); server.closeAllConnections()
@@ -86,7 +86,8 @@ test('Permit2-only charge signs off-chain, relays once, verifies transfer, and r
   assert.equal(signatures, 1); assert.equal(sends, 0)
   const paid = await fetch(url, { headers: { authorization: header } })
   assert.equal(paid.status, 200)
-  assert.equal(Receipt.fromResponse(paid).reference, hash)
+  assert.ok(hash)
+  assert.equal(Receipt.fromResponse(paid).reference, hash.slice(2))
   assert.equal(sends, 1); assert.equal(allowance, 0n)
   assert.equal((await fetch(url, { headers: { authorization: header } })).status, 402)
   assert.equal(sends, 1)

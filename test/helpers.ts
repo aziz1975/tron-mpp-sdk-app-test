@@ -91,7 +91,7 @@ export function simulatedTransport() {
 
 export async function fixture(options: { amount?: string; clientChainId?: number; maxAtomicAmount?: string } = {}) {
   const sim = simulatedTransport()
-  const server = createAppServer(serverConfig(options.amount), sim.transport)
+  const server = await createAppServer(serverConfig(options.amount), sim.transport)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const address = server.address()
