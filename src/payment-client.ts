@@ -7,6 +7,7 @@ import { tron } from '@trondao/tron-mpp-sdk/client'
 import { createChargeAdapter, createTronWebTransport, type TronTransport } from '@trondao/tron-mpp-sdk/tronweb'
 import { loadClientConfig, type ClientConfig } from './config.js'
 import { createTronWeb } from './tron.js'
+import { paymentChallenge, paymentHeaders } from './payment-http.js'
 
 export function createPaymentClientMethod(
   config: ClientConfig = loadClientConfig(),
@@ -44,8 +45,7 @@ export function createPaymentClientMethod(
       const expires = order && Challenge.deserialize(order.challenge).expires
       if (!order || (!order.authorization && expires && Date.parse(expires) <= Date.now())) {
         const initial = await fetch(url, { redirect: 'error' })
-        if (initial.status !== 402) throw new Error(`Expected a charge challenge, received HTTP ${initial.status}.`)
-        const challenge = Challenge.fromResponse(initial, { methods: [method] })
+        const challenge = await paymentChallenge(initial, 'charge')
         if (challenge.request.externalId !== id) throw new Error('Merchant challenge does not match this purchase.')
         const fresh: Order = { challenge: Challenge.serialize(challenge) }
         const previous = order?.challenge
@@ -61,7 +61,7 @@ export function createPaymentClientMethod(
       if (authorization) {
         const lookup = new URL(url)
         lookup.pathname = '/premium/receipt'
-        const found = await fetch(lookup, { headers: { authorization }, redirect: 'error' })
+        const found = await fetch(lookup, { headers: paymentHeaders(authorization), redirect: 'error' })
         if (found.status !== 404) response = found
       }
       if (!response) {
@@ -72,9 +72,10 @@ export function createPaymentClientMethod(
           if (current.challenge !== order.challenge) throw new Error('Purchase challenge changed. Retry this order.')
           return { op: 'set', value: { ...current, authorization: signed }, result: undefined }
         })
-        response = await fetch(url, { headers: { authorization }, redirect: 'error' })
+        response = await fetch(url, { headers: paymentHeaders(authorization), redirect: 'error' })
       }
       if (!authorization) throw new Error('Missing saved charge credential.')
+      if (!response.ok && response.headers.has('payment-receipt')) throw new Error('Unexpected receipt on an unsuccessful charge.')
       if (response.ok) {
         const receipt = Receipt.Schema.parse(Receipt.fromResponse(response))
         if (receipt.status !== 'success' || receipt.method !== 'tron' || receipt.challengeId !== challenge.id || receipt.externalId !== id) throw new Error('Receipt does not match this purchase.')

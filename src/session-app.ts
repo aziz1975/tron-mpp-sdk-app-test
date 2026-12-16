@@ -7,6 +7,7 @@ import { Mppx, tron, needVoucherEvent, receiptEvent, type SessionState } from '@
 import { acquireLock, fileStore } from './session-storage.js'
 import { configuredSession, nodeTransport, serverAdapter } from './session-chain.js'
 import type { SessionServerConfig } from './session-config.js'
+import { submittedPayment } from './payment-http.js'
 
 export function publicState(state: SessionState | null) {
   if (!state) return null
@@ -59,16 +60,17 @@ export async function createSessionApp(config: SessionServerConfig, dependencies
         await store.put(migrated, true)
       }
     }
-    const payment = Mppx.create({ secretKey: config.mppSecretKey, methods: [method] })
+    const payment = Mppx.create({ secretKey: config.mppSecretKey, methods: [method],
+      requiresAuth: config.paymentHeader === 'Payment-Authorization' })
     const paid = Mppx.toNodeListener(payment.session({ amount: config.unitAmount, unitType: 'message', suggestedDeposit: config.deposit }))
     const server = createServer(async (request, response) => {
       const startedAt = performance.now()
-      const hasAuthorization = Boolean(request.headers.authorization)
+      const authorization = submittedPayment(request, config.paymentHeader)
       try {
         const url = new URL(request.url ?? '/', 'http://localhost')
         response.once('finish', () => {
           console.log(`${new Date().toISOString()} ${request.method ?? 'UNKNOWN'} ${url.pathname} -> ${response.statusCode}` +
-            ` authorization=${hasAuthorization ? 'present' : 'absent'}` +
+            ` authorization=${authorization ? 'present' : 'absent'}` +
             ` receipt=${response.hasHeader('payment-receipt') ? 'present' : 'absent'}` +
             ` durationMs=${Math.round(performance.now() - startedAt)}`)
         })
@@ -99,10 +101,11 @@ export async function createSessionApp(config: SessionServerConfig, dependencies
         if (url.pathname !== '/session' || !['GET', 'POST', 'HEAD'].includes(request.method ?? '')) { json(response, 404, { error: 'Not found' }); return }
         const result = await paid(request, response)
         if (result.status !== 200) return // SDK has already returned a challenge or management receipt.
-        const credential = Credential.deserialize(request.headers.authorization!)
+        if (!authorization) throw new Error('Missing verified session credential.')
+        const credential = Credential.deserialize(authorization)
         const payload = Session.PayloadSchema.parse(credential.payload)
         const terms = Session.RequestSchema.parse(credential.challenge.request)
-        const initial = Receipt.deserialize(String(response.getHeader('payment-receipt')))
+        const initial = Receipt.fromResponse(result.withReceipt(new Response(null)))
         const makeReceipt = (state: SessionState, units: number) => Receipt.from({ ...initial, acceptedCumulative: state.acceptedCumulative,
           spent: state.spent, units, timestamp: new Date().toISOString(), ...(state.txHash ? { txHash: state.txHash } : {}) })
         if (request.method === 'POST') { json(response, 200, { action: payload.action, receipt: initial, state: publicState(await method.manager.state(payload.channelId)) }); return }
@@ -110,8 +113,10 @@ export async function createSessionApp(config: SessionServerConfig, dependencies
         if (!stream) {
           const state = await method.manager.consume(terms, payload.channelId, 1, `app:${payload.requestAuthorization!.nonce}:0`)
           const receipt = makeReceipt(state, 1)
-          response.setHeader('payment-receipt', Receipt.serialize(receipt))
-          json(response, 200, { message: 'Session credit consumed. Premium content unlocked.', receipt, state: publicState(state) }); return
+          // Explicit writeHead headers override the listener's pre-debit receipt.
+          response.writeHead(200, { 'content-type': 'application/json', 'payment-receipt': Receipt.serialize(receipt) })
+          response.end(JSON.stringify({ message: 'Session credit consumed. Premium content unlocked.', receipt, state: publicState(state) }))
+          return
         }
         response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
         let delivered = 0

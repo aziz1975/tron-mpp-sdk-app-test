@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { Challenge } from 'mppx'
+import { paymentChallenge } from './payment-http.js'
 import { Charge, normalizeAddress } from '@trondao/tron-mpp-sdk'
 import { loadSharedConfig } from './config.js'
 import { jsonForDisplay } from './display.js'
@@ -7,7 +7,7 @@ import { jsonForDisplay } from './display.js'
 const config = loadSharedConfig()
 const response = await fetch(`http://127.0.0.1:${config.port}/premium`)
 assert.equal(response.status, 402, 'Expected HTTP 402 from /premium.')
-const challenge = Challenge.fromResponse(response)
+const challenge = await paymentChallenge(response, 'charge')
 const request = Charge.RequestSchema.parse(challenge.request)
 assert.equal(challenge.method, 'tron')
 assert.equal(challenge.intent, 'charge')

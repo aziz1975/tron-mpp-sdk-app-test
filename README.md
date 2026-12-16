@@ -25,7 +25,7 @@ The app is a test harness. Charge clients and servers keep separate SQLite journ
    npm ls @trondao/tron-mpp-sdk
    ```
 
-   The installed SDK should resolve to the sibling checkout. Verify with `realpath node_modules/@trondao/tron-mpp-sdk`.
+   The installed SDK should resolve to the sibling checkout. Verify with `realpath node_modules/@trondao/tron-mpp-sdk`. After changing SDK source, rebuild it and restart the app servers to load the new build.
 
 2. If you do not already have an app `.env` file, create one from the app's example:
 
@@ -51,6 +51,14 @@ The app is a test harness. Charge clients and servers keep separate SQLite journ
 Command output and startup logs display wallet and contract addresses in TRON Base58 (`T...`) format, including nested session channels and challenges. This formatting applies to console output; signing, protocol data, stored state, transaction hashes, and signatures retain their existing formats.
 
 Amounts in `.env` are whole **atomic units**, not decimal numbers. USDT has six decimals: `1000000` means 1 USDT, and `100000` means 0.1 USDT.
+
+### Test the payment header
+
+The default server setting is `MPP_PAYMENT_HEADER=Authorization`. To test the alternate field, set `MPP_PAYMENT_HEADER=Payment-Authorization` in the app's `.env` and restart the charge or session server. Run `npm run charge:challenge` or `npm run session:challenge` against the matching server. The alternate mode advertises `header="Payment-Authorization"`. The default mode omits `header`.
+
+The clients follow the challenge, including during receipt recovery, retries and replay. Finish pending operations before switching modes. The setting reserves `Authorization` for other authentication and does not enable an access policy. Operator endpoints still require their bearer token.
+
+Run `npm test` to exercise both modes offline. The tests cover duplicate credentials, changed display text, missing routes, receipt recovery and session billing. The servers check the requested route before calling the paid handler. They read receipts from the verified payment result because the SDK's Node listener sends the receipt only when it writes the successful response headers.
 
 ## Charge intent: pay once
 
@@ -536,7 +544,7 @@ POST /session -> 200 authorization=present receipt=present
 
 The first request asks for the session payment terms without submitting a credential. **HTTP 402 is expected at this stage**: the server returns a payment challenge, and no tokens move. The client validates the terms, signs the opening authorization, and sends a second request with that credential. The relayer funds the channel, and the server returns HTTP 200 with a payment receipt after confirmation.
 
-`authorization=present` means the request included an authorization header; the log does not print its contents. `receipt=present` means the response includes a payment receipt. Each real log line also includes a timestamp and `durationMs`. A 200 reports a successful request; commands such as voucher updates and paid messages still send no blockchain transaction.
+`authorization=present` means the request included a Payment credential in the configured field. The log omits credential values. `receipt=present` means the response includes a payment receipt. Each real log line also includes a timestamp and `durationMs`. A 200 reports a successful request. Commands such as voucher updates and paid messages still send no blockchain transaction.
 
 The main requests for each command are:
 

@@ -25,7 +25,7 @@ const word = (address: Address) => address.slice(2).toLowerCase().padStart(64, '
 
 export function serverConfig(amount = '1000000'): ServerConfig {
   return { chargeStateDir: mkdtempSync(join(tmpdir(), 'charge-test-')), chainId, fullHost: 'http://127.0.0.1:1', tronProApiKey: undefined, tokenAddress: token, recipientAddress: recipient,
-    credentialType: 'transaction', permit2: undefined, relayerPrivateKey: undefined,
+    credentialType: 'transaction', permit2: undefined, relayerPrivateKey: undefined, paymentHeader: 'Authorization',
     transactionTimeoutMs: 25, pollIntervalMs: 1, minConfirmations: 1, port: 0,
     mppSecretKey: 'local-test-secret-0123456789abcdef', paymentAmountAtomic: amount }
 }
@@ -89,20 +89,22 @@ export function simulatedTransport() {
   return { flags, counters, transport }
 }
 
-export async function fixture(options: { amount?: string; clientChainId?: number; maxAtomicAmount?: string } = {}) {
+export async function fixture(options: { amount?: string; clientChainId?: number; maxAtomicAmount?: string; paymentHeader?: ServerConfig['paymentHeader'] } = {}) {
   const sim = simulatedTransport()
-  const server = await createAppServer(serverConfig(options.amount), sim.transport)
+  const server = await createAppServer({ ...serverConfig(options.amount), paymentHeader: options.paymentHeader ?? 'Authorization' }, sim.transport)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('Expected TCP server')
   const url = `http://127.0.0.1:${address.port}`
   const config = { ...clientConfig(), serverUrl: url, ...(options.maxAtomicAmount ? { maxAtomicAmount: options.maxAtomicAmount } : {}) }
-  const { method } = createPaymentClientMethod(config, { ...sim.transport, chainId: options.clientChainId ?? chainId })
+  const client = createPaymentClientMethod(config, { ...sim.transport, chainId: options.clientChainId ?? chainId })
+  const { method } = client
   const challenge = async () => Challenge.fromResponse(await fetch(`${url}/premium`), { methods: [method] })
   const submit = (authorization: string) => fetch(`${url}/premium`, { headers: { authorization } })
-  return { ...sim, server, url, method, challenge, submit,
+  return { ...sim, server, url, client, method, challenge, submit,
     close: () => new Promise<void>((resolve, reject) => {
+      client.close()
       server.close(error => error ? reject(error) : resolve()); server.closeAllConnections()
     }),
   }

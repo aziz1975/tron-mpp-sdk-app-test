@@ -2,6 +2,7 @@ import { chains, normalizeAddress, TokenAddressSchema } from '@trondao/tron-mpp-
 import { resolve } from 'node:path'
 import { TronWeb } from 'tronweb'
 import type { Address } from 'viem'
+import { loadPaymentHeader } from './payment-http.js'
 
 const privateKeyPattern = /^(?:0x)?[0-9a-fA-F]{64}$/
 
@@ -73,6 +74,7 @@ export function loadServerConfig() {
     ...shared,
     relayerPrivateKey,
     mppSecretKey: required('MPP_SECRET_KEY'),
+    paymentHeader: loadPaymentHeader(),
     paymentAmountAtomic: atomicAmount('PAYMENT_AMOUNT_ATOMIC', '1000000'),
   }
 }

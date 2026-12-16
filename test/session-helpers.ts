@@ -26,13 +26,13 @@ const topic = (signature: string) => keccak256(toBytes(signature)).slice(2)
 const word = (value: string) => value.slice(2).toLowerCase().padStart(64, '0')
 const uint = (value: bigint) => encodeAbiParameters([{ type: 'uint256' }], [value])
 
-export async function sessionFixture() {
+export async function sessionFixture(paymentHeader: SessionServerConfig['paymentHeader'] = 'Authorization') {
   const stateDir = mkdtempSync(join(tmpdir(), 'session-app-test-'))
   const common = { credentialType: 'permit2' as const, chainId, port: 0, serverUrl: '', fullHost: 'http://127.0.0.1:1', tronProApiKey: undefined,
     tokenAddress: token, recipientAddress: recipient, permit2Address: permit2, stateDir,
     unitAmount: '10', deposit: '100', topUp: '100', maxDeposit: '200', maxCumulative: '200', streamUnits: 4,
     transactionTimeoutMs: 15, pollIntervalMs: 1, minConfirmations: 1 }
-  const serverConfig: SessionServerConfig = { ...common, verifiedCurrencies: [token], relayerPrivateKey: relayerKey, payeePrivateKey: payeeKey, mppSecretKey: 'session-integration-secret-0123456789' }
+  const serverConfig: SessionServerConfig = { ...common, paymentHeader, verifiedCurrencies: [token], relayerPrivateKey: relayerKey, payeePrivateKey: payeeKey, mppSecretKey: 'session-integration-secret-0123456789' }
   const channels = new Map<Hex, Session.Channel>(), receipts = new Map<Hex, TransactionReceipt>(), nonces = new Set<string>()
   const flags = { pending: false, now: BigInt(Math.floor(Date.now() / 1000)) }
   const counters = { funding: 0, settle: 0, close: 0, signatures: 0, payerSends: 0 }

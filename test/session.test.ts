@@ -63,6 +63,28 @@ test('a fresh signed retry of a paid operation receives 409 without another debi
   assert.equal((await resumed.replay()).status, 409)
 })
 
+test('Payment-Authorization survives session retry, voucher updates, billing and replay', async t => {
+  const f = await sessionFixture('Payment-Authorization')
+  t.after(f.close)
+  assert.equal((await f.client.challenge()).header, 'Payment-Authorization')
+  f.flags.pending = true
+  assert.equal((await f.client.execute('open')).status, 503)
+  await f.restart()
+  f.flags.pending = false
+  const client = new SessionTestClient(f.config, f.transport)
+  assert.equal((await client.retry()).status, 200)
+  assert.equal(f.counters.funding, 1)
+  assert.equal((await client.execute('voucher')).status, 200)
+  const paid = await client.execute('pay')
+  assert.equal(paid.status, 200)
+  assert.equal(paid.receipt?.spent, '10')
+  assert.deepEqual(paid.receipt, JSON.parse(paid.body).receipt)
+  assert.equal((await client.checkIdempotency()).retryStatus, 409)
+  assert.equal((await client.replay()).status, 409)
+  assert.equal((await f.manager.state(client.channelId!))?.spent, '10')
+  assert.equal((await client.operator('settle', f.serverConfig.mppSecretKey)).status, 200)
+})
+
 test('pending Permit2 funding survives client/server restart and retries without another submission', async t => {
   const f = await sessionFixture(); t.after(f.close)
   f.flags.pending = true
@@ -244,11 +266,14 @@ test('session configuration validates credential mode and merchant signing', () 
 
 test('shutdown stops the watcher and upgrade restores an unindexed active channel', async t => {
   const f = await sessionFixture()
+  let stopped = false
+  t.after(async () => { if (!stopped) await f.close() })
   const opened = await f.client.execute('open')
   assert.equal(opened.status, 200)
   assert.equal((await f.client.execute('voucher')).status, 200)
   const cleanup = t.mock.method(f.manager, 'cleanup')
   await f.close()
+  stopped = true
   assert.equal(cleanup.mock.callCount(), 1)
   const store = fileStore(join(f.config.stateDir, 'server.json'))
   for (const key of store.keys()) {

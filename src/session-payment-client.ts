@@ -9,6 +9,7 @@ import { encodeFunctionData, type Hex } from 'viem'
 import { confirmations, configuredSession, nodeTransport, randomHex, sessionViews } from './session-chain.js'
 import { readJson, writeJson } from './session-storage.js'
 import type { SessionClientConfig } from './session-config.js'
+import { paymentChallenge, paymentHeaders } from './payment-http.js'
 
 const Pending = z.object({ authorization: z.string(), method: z.enum(['POST', 'GET', 'HEAD']), stream: z.boolean(), idempotencyKey: z.optional(z.string()) })
 const Saved = z.object({ version: z.literal(1), binding: z.string(), channelId: z.optional(Bytes32Schema),
@@ -55,9 +56,8 @@ export class SessionTestClient {
     return request
   }
   async challenge(method = 'POST') {
-    const response = await fetch(`${this.config.serverUrl}/session`, { method })
-    if (response.status !== 402) throw new Error(`Expected session challenge, received HTTP ${response.status}.`)
-    const challenge = Challenge.fromResponse(response)
+    const response = await fetch(`${this.config.serverUrl}/session`, { method, redirect: 'error' })
+    const challenge = await paymentChallenge(response, 'session')
     this.validate(challenge)
     return challenge
   }
@@ -128,8 +128,8 @@ export class SessionTestClient {
   private async submitPending() {
     const pending = this.saved.pending
     if (!pending) throw new Error('There is no saved HTTP request to retry.')
-    const response = await fetch(`${this.config.serverUrl}/session`, { method: pending.method,
-      headers: { authorization: pending.authorization, ...(pending.idempotencyKey ? { 'Idempotency-Key': pending.idempotencyKey } : {}),
+    const response = await fetch(`${this.config.serverUrl}/session`, { method: pending.method, redirect: 'error',
+      headers: { ...paymentHeaders(pending.authorization), ...(pending.idempotencyKey ? { 'Idempotency-Key': pending.idempotencyKey } : {}),
         ...(pending.stream ? { accept: 'text/event-stream' } : {}) } })
     const text = await response.text()
     if (response.ok) {
@@ -138,7 +138,8 @@ export class SessionTestClient {
         const last = text.split(/\r?\n\r?\n/).reverse().find(event => event.startsWith('event: payment-receipt\n'))
         if (last) receipt = Receipt.from(JSON.parse(last.slice(last.indexOf('data: ') + 6)))
       }
-      if (receipt.method !== 'tron' || receipt.intent !== 'session' || receipt.reference !== this.id() ||
+      if (receipt.challengeId !== Credential.deserialize(pending.authorization).challenge.id ||
+        receipt.method !== 'tron' || receipt.intent !== 'session' || receipt.reference !== this.id() ||
         receipt.channelId !== this.id() || receipt.chainId !== this.config.chainId) throw new Error('Receipt does not match the saved channel.')
       const accepted = Uint128Schema.parse(receipt.acceptedCumulative), spent = Uint128Schema.parse(receipt.spent)
       if (BigInt(spent) > BigInt(accepted) || BigInt(accepted) > BigInt(this.config.maxCumulative)) throw new Error('Receipt accounting exceeds client policy.')
@@ -146,6 +147,7 @@ export class SessionTestClient {
       this.saved.last = pending; delete this.saved.pending; this.save()
       return { status: response.status, receipt, body: text }
     }
+    if (response.headers.has('payment-receipt')) throw new Error('Unexpected receipt on an unsuccessful session request.')
     // These responses cannot grant another handler execution. Keep uncertain submissions intact.
     if (response.status === 409 || response.status === 410 || (response.status === 402 && pending.method === 'GET')) { delete this.saved.pending; this.save() }
     return { status: response.status, body: text, pending: this.pending }
@@ -192,7 +194,7 @@ export class SessionTestClient {
     }
     const authorization = Credential.serialize(Credential.from({ challenge, payload: retry, ...(source ? { source } : {}) }))
     const response = await fetch(`${this.config.serverUrl}/session`, { method: 'GET', redirect: 'error',
-      headers: { authorization, 'Idempotency-Key': last.idempotencyKey, accept: 'application/problem+json' } })
+      headers: { ...paymentHeaders(authorization), 'Idempotency-Key': last.idempotencyKey, accept: 'application/problem+json' } })
     const spentAfter = (await this.remoteState()).spent
     const problem = await response.json().catch(() => null)
     if (response.status !== 409 || problem?.type !== 'https://paymentauth.org/problems/session/request-replayed' ||
@@ -204,7 +206,7 @@ export class SessionTestClient {
   async replay() {
     if (!this.saved.last) throw new Error('There is no successful credential to replay.')
     const saved = this.saved.last
-    const response = await fetch(`${this.config.serverUrl}/session`, { method: saved.method, headers: { authorization: saved.authorization } })
+    const response = await fetch(`${this.config.serverUrl}/session`, { method: saved.method, redirect: 'error', headers: paymentHeaders(saved.authorization) })
     return { status: response.status, body: await response.text(), management: saved.method === 'HEAD' }
   }
   async operator(action: 'settle' | 'reconcile', secret: string) {

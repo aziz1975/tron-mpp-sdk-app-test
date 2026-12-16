@@ -4,6 +4,7 @@ import { createPaymentClientMethod } from './payment-client.js'
 import { responseTextForDisplay } from './display.js'
 import { loadClientConfig } from './config.js'
 import { assertTronNetwork } from './tron.js'
+import { paymentHeaders } from './payment-http.js'
 
 const config = loadClientConfig()
 await assertTronNetwork(config)
@@ -19,11 +20,11 @@ try {
   }
   console.log(`Confirmed TRC-20 transaction: ${Receipt.fromResponse(acceptedResponse).reference}`)
 
-  const replayResponse = await fetch(url, { headers: { authorization }, redirect: 'error' })
+  const replayResponse = await fetch(url, { headers: paymentHeaders(authorization), redirect: 'error' })
   console.log(`Replay submission: ${replayResponse.status}`)
   console.log('Replay response:', responseTextForDisplay(await replayResponse.text()))
 
-  if (replayResponse.status !== 402) {
-    throw new Error(`Expected replay rejection with HTTP 402, received ${replayResponse.status}.`)
+  if (replayResponse.status !== 402 || replayResponse.headers.has('payment-receipt')) {
+    throw new Error(`Expected replay rejection with HTTP 402 and no receipt, received ${replayResponse.status}.`)
   }
 } finally { client.close() }

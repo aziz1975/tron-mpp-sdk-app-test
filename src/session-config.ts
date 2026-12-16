@@ -1,6 +1,7 @@
 import { resolve } from 'node:path'
 import { TronWeb } from 'tronweb'
 import { chains, TokenAddressSchema, Uint128Schema } from '@trondao/tron-mpp-sdk'
+import { loadPaymentHeader } from './payment-http.js'
 
 function required(name: string) {
   const value = process.env[name]?.trim()
@@ -58,7 +59,7 @@ export function loadSessionServerConfig() {
   if (mppSecretKey.length < 16) throw new Error('MPP_SECRET_KEY must contain at least 16 characters.')
   // The Nile harness accepts this specific six-decimal USDT deployment.
   const verifiedCurrencies = [TokenAddressSchema.parse('TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf')]
-  return { ...shared, relayerPrivateKey, payeePrivateKey, mppSecretKey, verifiedCurrencies }
+  return { ...shared, relayerPrivateKey, payeePrivateKey, mppSecretKey, verifiedCurrencies, paymentHeader: loadPaymentHeader() }
 }
 export type SessionConfig = ReturnType<typeof loadSessionConfig>
 export type SessionClientConfig = ReturnType<typeof loadSessionClientConfig>

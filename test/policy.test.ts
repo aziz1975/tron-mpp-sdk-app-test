@@ -62,6 +62,12 @@ test('configuration requires a token and rejects native configuration, invalid a
   try {
     process.env = { MPP_SECRET_KEY: 'local-config-test-secret', TRON_TOKEN_ADDRESS: token, TRON_RECIPIENT_ADDRESS: recipient, TRON_PAYER_PRIVATE_KEY: key }
     assert.equal(loadServerConfig().paymentAmountAtomic, '1000000')
+    assert.equal(loadServerConfig().paymentHeader, 'Authorization')
+    process.env.MPP_PAYMENT_HEADER = 'Payment-Authorization'
+    assert.equal(loadServerConfig().paymentHeader, 'Payment-Authorization')
+    process.env.MPP_PAYMENT_HEADER = 'X-Payment'
+    assert.throws(loadServerConfig, /MPP_PAYMENT_HEADER/)
+    delete process.env.MPP_PAYMENT_HEADER
     assert.equal(loadClientConfig().maxAtomicAmount, '1000000')
     for (const bad of ['', 'TRX', `0x${'0'.repeat(40)}`]) {
       process.env.TRON_TOKEN_ADDRESS = bad
