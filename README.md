@@ -35,7 +35,7 @@ The app is a test harness. Charge clients and servers keep separate SQLite journ
 
    Do not overwrite an existing `.env`: it may contain your keys and settings.
 
-3. Set `TRON_PAYER_PRIVATE_KEY` to a dedicated Nile test wallet's key and `TRON_RECIPIENT_ADDRESS` to the merchant's address. Generate a secret with `openssl rand -base64 32` and put the result in `MPP_SECRET_KEY`. Keep `.env` private and out of Git. Fund the payer with Nile USDT and enough TRX/resources for any payer transactions.
+3. Set `TRON_PAYER_PRIVATE_KEY` to a dedicated Nile test wallet's key and `TRON_RECIPIENT_ADDRESS` to the merchant's address. Generate `MPP_SECRET_KEY` with `openssl rand -hex 32`. For sessions, run the command again to generate an independent `MPP_OPERATOR_SECRET`. Keep `.env` private and out of Git. Fund the payer with Nile USDT and enough TRX/resources for any payer transactions.
 
 4. Point `TRON_FULL_HOST` at a Nile node with a `/jsonrpc` endpoint. The app checks `eth_chainId` for the Nile value `0xcd8690dc` before starting a server or running payment commands. Addresses can be Base58Check, `41`-prefixed hex, or 20-byte `0x` hex.
 
@@ -48,7 +48,9 @@ The app is a test harness. Charge clients and servers keep separate SQLite journ
 
    `check` checks TypeScript. `test` runs automated tests with test keys and simulated chain receipts; it does not load `.env`, contact Nile, or spend funds. A live test is still needed to check your deployed contracts and configuration.
 
-Command output and startup logs display wallet and contract addresses in TRON Base58 (`T...`) format, including nested session channels and challenges. This formatting applies to console output; signing, protocol data, stored state, transaction hashes, and signatures retain their existing formats.
+Command output and startup logs display wallet and contract addresses in TRON Base58 (`T...`) format, including nested session channels and challenges. The CLI shows charge transaction IDs and session receipt accounting while hiding raw receipts, signatures and credentials. Journals still contain signed data. Keep them private.
+
+Both servers require a challenge key of at least 32 UTF-8 bytes. To rotate it, move the old value to `MPP_PREVIOUS_SECRET_KEY`, generate a fresh `MPP_SECRET_KEY` and restart the servers. New challenges use the current key. Remove the previous key and restart after outstanding challenges expire. Leave the previous key blank during normal operation. Keep both signing keys off operator clients. The session server and the `settle` and `reconcile` commands share only the separate operator token for authorization.
 
 Amounts in `.env` are whole **atomic units**, not decimal numbers. USDT has six decimals: `1000000` means 1 USDT, and `100000` means 0.1 USDT.
 
@@ -58,7 +60,7 @@ The default server setting is `MPP_PAYMENT_HEADER=Authorization`. To test the al
 
 The clients follow the challenge, including during receipt recovery, retries and replay. Finish pending operations before switching modes. The setting reserves `Authorization` for other authentication and does not enable an access policy. Operator endpoints still require their bearer token.
 
-Run `npm test` to exercise both modes offline. The tests cover duplicate credentials, changed display text, missing routes, receipt recovery and session billing. The servers check the requested route before calling the paid handler. They read receipts from the verified payment result because the SDK's Node listener sends the receipt only when it writes the successful response headers.
+Run `npm test` to exercise both modes offline. The tests cover malformed credentials, duplicate expiry fields, payment problem types, signing key rotation, receipt recovery and session billing. The servers check the requested route before calling the paid handler. They read receipts from the verified payment result because the SDK's Node listener sends the receipt only when it writes the successful response headers.
 
 ## Charge intent: pay once
 
@@ -184,7 +186,7 @@ Whenever this guide says a `*_PRIVATE_KEY` **wallet**, it means the address deri
 | `TRON_TOKEN_ADDRESS` | USDT token contract recording balances and allowances. |
 
 1. Set `TRON_SESSION_ESCROW_ADDRESS_NILE` in the SDK’s `.env`, rebuild the SDK and restart the app. Use `session:inspect` to verify the expected escrow, allowed token, Permit2 and grace period.
-2. In the **app's `.env`**, preserve the existing Nile host, token, Permit2, payer key, recipient, relayer key, and `MPP_SECRET_KEY`. Set `TRON_PAYEE_PRIVATE_KEY` to the key for `TRON_RECIPIENT_ADDRESS`; it can be omitted only when the relayer is already that merchant. Confirm these values for the walkthrough:
+2. In the **app's `.env`**, preserve the existing Nile host, token, Permit2, payer key, recipient, relayer key, and `MPP_SECRET_KEY`. Set `MPP_OPERATOR_SECRET` to a separate token generated with `openssl rand -hex 32` if you have not configured it yet. Set `TRON_PAYEE_PRIVATE_KEY` to the key for `TRON_RECIPIENT_ADDRESS`; it can be omitted only when the relayer is already that merchant. Confirm these values for the walkthrough:
 
    ```dotenv
    CREDENTIAL_TYPE=permit2
@@ -461,7 +463,7 @@ npm run session:settle
 
 **Local files:** Reads the saved channel ID from `client.json`. The server persists its settlement operation and confirmed accounting in `server.json`; this operator command does not replace the saved receipt in `client.json`.
 
-The merchant signs using `TRON_PAYEE_PRIVATE_KEY`; the relayer submits that authorization with the payer's voucher. This operator command requires `MPP_SECRET_KEY`. Settlement pays the highest accepted cumulative voucher less anything already settled. Here, all 0.8 USDT of authorized credit has been consumed.
+The merchant signs using `TRON_PAYEE_PRIVATE_KEY`; the relayer submits that authorization with the payer's voucher. This operator command requires `MPP_OPERATOR_SECRET`. Settlement pays the highest accepted cumulative voucher less anything already settled. Here, all 0.8 USDT of authorized credit has been consumed.
 
 | Address impacted | Change |
 | --- | --- |
@@ -627,7 +629,7 @@ The tokens are held in escrow; the merchant has received no payment yet. Opening
 
 - **`session:merge` — Add a deposit and authorize more spending together.** It adds the configured `SESSION_TOP_UP_ATOMIC` and raises the cumulative voucher in one server request. By default, that means 1 USDT of additional funding and 0.4 USDT of additional authorization. `npm run session:merge -- 1200000` still adds the configured top-up, but sets the authorized total to 1.2 USDT. Its funding uses a fresh channel-bound Permit2 permit, consumes that nonce on success, and moves the deposit directly from payer to escrow using the token allowance. `TRON_PERMIT2_ADDRESS` receives no USDT; the voucher increase itself does not change Permit2 state. The relayer submits the funding transaction and pays its TRX/resource costs; no message is charged by this command. **Local files:** Saves the pending request and resulting receipt in `client.json`. The server persists the funding record, increased deposit, and accepted voucher in `server.json`.
 
-- **`session:settle` — Transfer an authorized payment from escrow to the merchant while keeping the channel open.** It collects up to the highest accepted cumulative voucher, less anything already settled. For example, if the voucher total is 0.8 USDT and 0.3 USDT was settled earlier, the merchant receives another 0.5 USDT. The merchant signs the authorization, and the relayer submits the transaction and pays its TRX/resource costs. This is an operator command requiring `MPP_SECRET_KEY`; the voucher total can exceed the price of messages already consumed. If the accepted voucher has already been fully settled, it reports that there is nothing to settle. **Local files:** Reads the saved channel ID from `client.json`. The server persists its settlement operation and confirmed accounting in `server.json`; this operator command does not replace the saved receipt in `client.json`.
+- **`session:settle` — Transfer an authorized payment from escrow to the merchant while keeping the channel open.** It collects up to the highest accepted cumulative voucher, less anything already settled. For example, if the voucher total is 0.8 USDT and 0.3 USDT was settled earlier, the merchant receives another 0.5 USDT. The merchant signs the authorization, and the relayer submits the transaction and pays its TRX/resource costs. This is an operator command requiring `MPP_OPERATOR_SECRET`; the voucher total can exceed the price of messages already consumed. If the accepted voucher has already been fully settled, it reports that there is nothing to settle. **Local files:** Reads the saved channel ID from `client.json`. The server persists its settlement operation and confirmed accounting in `server.json`; this operator command does not replace the saved receipt in `client.json`.
 
 - **`session:close` — Finish the channel, pay the merchant, and refund the remainder to the payer.** The payer signs a final voucher through the SDK for the greater of delivered spend and the amount already settled. The merchant authorizes the close; the relayer submits the transaction and pays its TRX/resource costs. Escrow pays any additional amount owed, refunds the unsettled remainder to the payer, and finalizes the channel. For example, a 2-USDT deposit closed at 0.9 USDT refunds 1.1 USDT. Further service requires a new channel. **Local files:** Saves the pending close request and resulting receipt in `client.json`. The server persists the close operation and finalized channel accounting in `server.json`.
 
@@ -637,7 +639,7 @@ The tokens are held in escrow; the merchant has received no payment yet. Opening
 
 - **`session:retry` — Continue an operation whose outcome is still unresolved.** For a pending server request, it resends the saved credential; for a payer transaction with a saved hash, it checks that transaction's confirmation. It does not create a second deposit or broadcast the payer transaction again. It needs a saved pending operation; an expired paid request or a submission with no known hash requires investigation before continuing. **Local files:** Reads the pending request or payer transaction from `client.json` and updates or clears it as recovery progresses. An HTTP retry may also update `server.json`; checking a payer-transaction hash does not contact the server.
 
-- **`session:reconcile` — Ask the server to check its records against a known transaction's outcome.** It checks saved funding, settlement, or close information and can resolve accounting when confirmation is available. This operator command requires `MPP_SECRET_KEY`; it sends no blockchain transaction and does not deliver content. HTTP 200 means the check ran: inspect the returned operation and channel state to see whether recovery is complete. A funding recovery may still need `session:retry`; with `MIN_CONFIRMATIONS=1`, reconciliation closes server accounting once the solidity node reports finalization. **Local files:** Reads the channel ID and any pending funding credential from `client.json`. The server may update `server.json`; the client may clear an acknowledged pending request in `client.json`, but does not replace its saved receipt.
+- **`session:reconcile` — Ask the server to check its records against a known transaction's outcome.** It checks saved funding, settlement, or close information and can resolve accounting when confirmation is available. This operator command requires `MPP_OPERATOR_SECRET`; it sends no blockchain transaction and does not deliver content. HTTP 200 means the check ran: inspect the returned operation and channel state to see whether recovery is complete. A funding recovery may still need `session:retry`; with `MIN_CONFIRMATIONS=1`, reconciliation closes server accounting once the solidity node reports finalization. **Local files:** Reads the channel ID and any pending funding credential from `client.json`. The server may update `server.json`; the client may clear an acknowledged pending request in `client.json`, but does not replace its saved receipt.
 
 #### Recover funds without a cooperative merchant
 
@@ -689,7 +691,7 @@ npm run session:reconcile
 
 **Local files:** Reads the channel ID and any pending funding credential from `client.json`. The server may update `server.json`; the client may clear an acknowledged pending request in `client.json`, but does not replace its saved receipt.
 
-Uses `MPP_SECRET_KEY` to ask the server to reconcile funding, settlement, or close information with confirmed transaction results. It broadcasts no transaction, transfers no USDT, and delivers no content. HTTP 200 means the check ran; inspect `state.operation` and `state.closed` to determine whether recovery is complete. Confirmed funding may still need `session:retry` to finish initializing accounting or accepting the voucher.
+Uses `MPP_OPERATOR_SECRET` to ask the server to reconcile funding, settlement, or close information with confirmed transaction results. It broadcasts no transaction, transfers no USDT, and delivers no content. HTTP 200 means the check ran; inspect `state.operation` and `state.closed` to determine whether recovery is complete. Confirmed funding may still need `session:retry` to finish initializing accounting or accepting the voucher.
 
 #### Optionally test forced withdrawal on a fresh channel
 

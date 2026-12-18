@@ -7,7 +7,17 @@ import { tron } from '@trondao/tron-mpp-sdk/client'
 import { createChargeAdapter, createTronWebTransport, type TronTransport } from '@trondao/tron-mpp-sdk/tronweb'
 import { loadClientConfig, type ClientConfig } from './config.js'
 import { createTronWeb } from './tron.js'
-import { paymentChallenge, paymentHeaders } from './payment-http.js'
+import { paymentChallenge, paymentHeaders, validateChargeOffer } from './payment-http.js'
+
+function canResumeUnsignedOffer(serialized: string) {
+  try {
+    validateChargeOffer(Challenge.deserialize(serialized))
+    return true
+  } catch {
+    // Older journals may contain an expired or malformed offer. No funds were signed.
+    return false
+  }
+}
 
 export function createPaymentClientMethod(
   config: ClientConfig = loadClientConfig(),
@@ -42,8 +52,7 @@ export function createPaymentClientMethod(
         await clearActive()
         return { id, url, authorization: order.authorization, response: new Response(order.body, { headers: { 'payment-receipt': order.receipt } }), cached: true }
       }
-      const expires = order && Challenge.deserialize(order.challenge).expires
-      if (!order || (!order.authorization && expires && Date.parse(expires) <= Date.now())) {
+      if (!order || (!order.authorization && !canResumeUnsignedOffer(order.challenge))) {
         const initial = await fetch(url, { redirect: 'error' })
         const challenge = await paymentChallenge(initial, 'charge')
         if (challenge.request.externalId !== id) throw new Error('Merchant challenge does not match this purchase.')

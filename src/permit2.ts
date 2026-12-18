@@ -44,7 +44,7 @@ async function main() {
       transport.call(permit2.address, encodeFunctionData({ abi, functionName: 'nonceBitmap', args: [payer, 0n] }), payer),
     ])
     console.log(JSON.stringify({
-      network: 'nile', chainId: config.chainId, fullHost: config.fullHost,
+      network: 'nile', chainId: config.chainId, fullHost: new URL(config.fullHost).origin,
       token: toBase58Address(config.tokenAddress), symbol: decodeFunctionResult({ abi, functionName: 'symbol', data: symbol }),
       decimals: decodeFunctionResult({ abi, functionName: 'decimals', data: decimals }),
       permit2: toBase58Address(permit2.address), spender: toBase58Address(permit2.spender),

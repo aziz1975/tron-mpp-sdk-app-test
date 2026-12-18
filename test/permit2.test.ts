@@ -84,6 +84,19 @@ test('Permit2-only charge signs off-chain, relays once, verifies transfer, and r
   const header = await method.createCredential({ challenge })
   assert.equal(Charge.PayloadSchema.parse(Credential.deserialize(header).payload).type, 'permit2')
   assert.equal(signatures, 1); assert.equal(sends, 0)
+  for (const problem of ['payment-insufficient', 'payment-expired']) {
+    const original = Credential.deserialize(header)
+    const payload = Charge.Permit2PayloadSchema.parse(original.payload)
+    if (problem === 'payment-insufficient') payload.transferDetails[0]!.requestedAmount = '999999'
+    else payload.permit.deadline = '1'
+    payload.signature = await sign(Charge.permitTypedData({ ...challenge, request: Charge.RequestSchema.parse(challenge.request) }, payload))
+    const authorization = Credential.serialize({ ...original, payload: Charge.wirePayload(payload) })
+    const rejected = await fetch(url, { headers: { authorization } })
+    assert.equal(rejected.status, 402)
+    assert.equal((await rejected.json()).type, `https://paymentauth.org/problems/${problem}`)
+    assert(!rejected.headers.has('payment-receipt'))
+    assert.equal(sends, 0)
+  }
   const paid = await fetch(url, { headers: { authorization: header } })
   assert.equal(paid.status, 200)
   assert.ok(hash)
@@ -96,7 +109,7 @@ test('Permit2-only charge signs off-chain, relays once, verifies transfer, and r
 test('Permit2 configuration requires a trusted contract/spender and a matching server relayer key', () => {
   const original = process.env
   try {
-    process.env = { MPP_SECRET_KEY: 'local-config-secret', TRON_PAYER_PRIVATE_KEY: key, TRON_TOKEN_ADDRESS: token, TRON_RECIPIENT_ADDRESS: recipient,
+    process.env = { MPP_SECRET_KEY: 's'.repeat(32), TRON_PAYER_PRIVATE_KEY: key, TRON_TOKEN_ADDRESS: token, TRON_RECIPIENT_ADDRESS: recipient,
       CREDENTIAL_TYPE: 'permit2', TRON_PERMIT2_ADDRESS: toBase58Address(permit2), TRON_PERMIT2_SPENDER_ADDRESS: toBase58Address(spender) }
     const config = loadClientConfig()
     assert.equal(config.credentialType, 'permit2'); assert.deepEqual(config.permit2, { address: permit2, spender })

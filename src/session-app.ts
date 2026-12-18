@@ -7,6 +7,7 @@ import { Mppx, tron, needVoucherEvent, receiptEvent, type SessionState } from '@
 import { acquireLock, fileStore } from './session-storage.js'
 import { configuredSession, nodeTransport, serverAdapter } from './session-chain.js'
 import type { SessionServerConfig } from './session-config.js'
+import { validateOperatorSecret } from './secrets.js'
 import { submittedPayment } from './payment-http.js'
 
 export function publicState(state: SessionState | null) {
@@ -32,6 +33,9 @@ async function body(request: IncomingMessage): Promise<Record<string, unknown>> 
   return parsed as Record<string, unknown>
 }
 export async function createSessionApp(config: SessionServerConfig, dependencies: { adapter?: Session.Adapter; store?: Store.AtomicStore } = {}) {
+  const keys = typeof config.mppSecretKey === 'string' ? [config.mppSecretKey] : config.mppSecretKey
+  validateOperatorSecret(config.operatorSecret, keys)
+  const expectedOperator = Buffer.from(`Bearer ${config.operatorSecret}`)
   if (!dependencies.adapter) await configuredSession(config, nodeTransport(config, config.relayerPrivateKey)).inspect()
   const release = dependencies.store ? () => {} : acquireLock(join(config.stateDir, 'server.lock'))
   let cleanup = release
@@ -85,8 +89,8 @@ export async function createSessionApp(config: SessionServerConfig, dependencies
           json(response, 200, { channelId: id, state: publicState(state), channel }); return
         }
         if (request.method === 'POST' && ['/session/settle', '/session/reconcile'].includes(url.pathname)) {
-          const expected = Buffer.from(`Bearer ${config.mppSecretKey}`), supplied = Buffer.from(request.headers.authorization ?? '')
-          if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) { json(response, 401, { error: 'Operator authorization required.' }); return }
+          const supplied = Buffer.from(request.headers.authorization ?? '')
+          if (supplied.length !== expectedOperator.length || !timingSafeEqual(supplied, expectedOperator)) { json(response, 401, { error: 'Operator authorization required.' }); return }
           const input = await body(request), id = Bytes32Schema.parse(input.channelId)
           if (url.pathname === '/session/settle') {
             const settlement = await method.manager.settle(id)
@@ -137,10 +141,10 @@ export async function createSessionApp(config: SessionServerConfig, dependencies
         response.end()
       } catch (error) {
         const status = (error as { status?: number }).status
-        console.error('Session request failed:', error instanceof Error ? error.message : 'Unknown error')
+        console.error('Session request failed.')
         if (!response.headersSent) {
           response.removeHeader('payment-receipt')
-          json(response, status && status >= 400 && status <= 599 ? status : 500, { error: status ? (error as Error).message : 'Session request failed.' })
+          json(response, status && status >= 400 && status <= 599 ? status : 500, { error: 'Session request failed.' })
         }
         else response.end()
       }

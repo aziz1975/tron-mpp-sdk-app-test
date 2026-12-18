@@ -1,3 +1,4 @@
+import { loadChallengeKeys } from './secrets.js'
 import { chains, normalizeAddress, TokenAddressSchema } from '@trondao/tron-mpp-sdk'
 import { resolve } from 'node:path'
 import { TronWeb } from 'tronweb'
@@ -73,7 +74,7 @@ export function loadServerConfig() {
   return {
     ...shared,
     relayerPrivateKey,
-    mppSecretKey: required('MPP_SECRET_KEY'),
+    mppSecretKey: loadChallengeKeys(),
     paymentHeader: loadPaymentHeader(),
     paymentAmountAtomic: atomicAmount('PAYMENT_AMOUNT_ATOMIC', '1000000'),
   }

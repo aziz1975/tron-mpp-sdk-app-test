@@ -60,7 +60,17 @@ for (const variant of ['TRX', 'token', 'recipient', 'amount', 'chain', 'expired'
 test('configuration requires a token and rejects native configuration, invalid atomic amounts and ports', () => {
   const original = process.env
   try {
-    process.env = { MPP_SECRET_KEY: 'local-config-test-secret', TRON_TOKEN_ADDRESS: token, TRON_RECIPIENT_ADDRESS: recipient, TRON_PAYER_PRIVATE_KEY: key }
+    process.env = { MPP_SECRET_KEY: 'é'.repeat(16), TRON_TOKEN_ADDRESS: token, TRON_RECIPIENT_ADDRESS: recipient, TRON_PAYER_PRIVATE_KEY: key }
+    assert.equal(loadServerConfig().mppSecretKey, 'é'.repeat(16))
+    process.env.MPP_SECRET_KEY = 's'.repeat(31)
+    assert.throws(loadServerConfig, /MPP_SECRET_KEY/)
+    process.env.MPP_SECRET_KEY = 's'.repeat(32)
+    for (const previous of ['short', 's'.repeat(32)]) {
+      process.env.MPP_PREVIOUS_SECRET_KEY = previous
+      assert.throws(loadServerConfig, /MPP_PREVIOUS_SECRET_KEY/)
+    }
+    process.env.MPP_PREVIOUS_SECRET_KEY = 'p'.repeat(32)
+    assert.deepEqual(loadServerConfig().mppSecretKey, ['s'.repeat(32), 'p'.repeat(32)])
     assert.equal(loadServerConfig().paymentAmountAtomic, '1000000')
     assert.equal(loadServerConfig().paymentHeader, 'Authorization')
     process.env.MPP_PAYMENT_HEADER = 'Payment-Authorization'

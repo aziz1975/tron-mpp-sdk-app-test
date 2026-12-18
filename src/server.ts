@@ -18,7 +18,7 @@ server.listen(config.port, '127.0.0.1', () => {
 function shutdown(signal: string) {
   console.log(`Received ${signal}; shutting down.`)
   server.close(error => {
-    if (error) { console.error(error); process.exitCode = 1 }
+    if (error) { console.error('Charge server shutdown failed.'); process.exitCode = 1 }
   })
 }
 process.once('SIGINT', () => shutdown('SIGINT'))

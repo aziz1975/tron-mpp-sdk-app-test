@@ -5,7 +5,7 @@ import { loadSharedConfig } from './config.js'
 import { jsonForDisplay } from './display.js'
 
 const config = loadSharedConfig()
-const response = await fetch(`http://127.0.0.1:${config.port}/premium`)
+const response = await fetch(`http://127.0.0.1:${config.port}/premium`, { redirect: 'error' })
 assert.equal(response.status, 402, 'Expected HTTP 402 from /premium.')
 const challenge = await paymentChallenge(response, 'charge')
 const request = Charge.RequestSchema.parse(challenge.request)

@@ -1,7 +1,6 @@
 import { createServer } from 'node:http'
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { Credential } from 'mppx'
 import { chargeStore, validOrderId } from './charge-store.js'
 import { Mppx, tron } from '@trondao/tron-mpp-sdk/server'
 import { createChargeAdapter, createTronWebTransport, type TronTransport } from '@trondao/tron-mpp-sdk/tronweb'
@@ -56,9 +55,11 @@ export async function createAppServer(config: ServerConfig, transport: TronTrans
       }
       // Bare /premium clients echo their server-issued order in the signed challenge.
       let echoed: unknown
-      if (authorization) {
-        try { echoed = Credential.deserialize(authorization).challenge.request.externalId }
-        catch { /* The SDK returns the protocol error for malformed credentials. */ }
+      if (!selected.length && authorization) {
+        try {
+          const submitted = new Request('http://localhost/premium', { headers: { [config.paymentHeader]: authorization } })
+          echoed = payment.transport.getCredential(submitted)?.challenge.request.externalId
+        } catch { /* The SDK returns the protocol error for malformed credentials. */ }
       }
       const externalId = selected[0] ?? (validOrderId(echoed) ? echoed : randomUUID())
       const receiptKey = authorization
@@ -93,8 +94,8 @@ export async function createAppServer(config: ServerConfig, transport: TronTrans
         message: 'TRC-20 payment verified. Premium content unlocked.', network: 'nile', currency: config.tokenAddress,
         paymentReceiptAttached: response.hasHeader('payment-receipt'),
       }))
-    } catch (error) {
-      console.error(error)
+    } catch {
+      console.error('Charge request failed.')
       if (!response.headersSent) {
         response.removeHeader('payment-receipt')
         response.writeHead(500, { 'content-type': 'application/json' })

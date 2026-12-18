@@ -38,8 +38,11 @@ test('Permit2 session lifecycle, HEAD vouchers, streamed receipts, settlement an
   assert.equal((await f.manager.state(f.client.channelId!))!.deposit, '200')
   assert.equal((await f.manager.state(f.client.channelId!))!.spent, '40')
   assert.equal((await f.client.operator('settle', 'wrong-secret')).status, 401)
+  const signingKey = f.serverConfig.mppSecretKey
+  assert(typeof signingKey === 'string')
+  assert.equal((await f.client.operator('settle', signingKey)).status, 401)
   assert.equal(f.counters.settle, 0)
-  assert.equal((await f.client.operator('settle', f.serverConfig.mppSecretKey)).status, 200)
+  assert.equal((await f.client.operator('settle', f.serverConfig.operatorSecret)).status, 200)
   assert.equal(f.counters.settle, 1)
   assert.equal((await f.client.execute('pay')).status, 200) // Settled prepaid credit still pays for service.
   assert.equal((await f.client.execute('close')).status, 200)
@@ -63,13 +66,22 @@ test('a fresh signed retry of a paid operation receives 409 without another debi
   assert.equal((await resumed.replay()).status, 409)
 })
 
+async function restartWithRotatedKey(f: Awaited<ReturnType<typeof sessionFixture>>) {
+  const previous = f.serverConfig.mppSecretKey
+  assert(typeof previous === 'string')
+  f.serverConfig.mppSecretKey = ['n'.repeat(32), previous]
+  await assert.rejects(createSessionApp({ ...f.serverConfig, operatorSecret: previous }, { adapter: f.manager.parameters.adapter }), /MPP_OPERATOR_SECRET/)
+  await f.restart()
+  assert.equal((await f.client.operator('reconcile', previous)).status, 401)
+}
+
 test('Payment-Authorization survives session retry, voucher updates, billing and replay', async t => {
   const f = await sessionFixture('Payment-Authorization')
   t.after(f.close)
   assert.equal((await f.client.challenge()).header, 'Payment-Authorization')
   f.flags.pending = true
   assert.equal((await f.client.execute('open')).status, 503)
-  await f.restart()
+  await restartWithRotatedKey(f)
   f.flags.pending = false
   const client = new SessionTestClient(f.config, f.transport)
   assert.equal((await client.retry()).status, 200)
@@ -82,7 +94,19 @@ test('Payment-Authorization survives session retry, voucher updates, billing and
   assert.equal((await client.checkIdempotency()).retryStatus, 409)
   assert.equal((await client.replay()).status, 409)
   assert.equal((await f.manager.state(client.channelId!))?.spent, '10')
-  assert.equal((await client.operator('settle', f.serverConfig.mppSecretKey)).status, 200)
+  assert.equal((await client.operator('settle', f.serverConfig.operatorSecret)).status, 200)
+})
+
+test('operator requests refuse redirects for settlement and reconciliation', async t => {
+  const f = await sessionFixture(); t.after(f.close)
+  await f.client.execute('open')
+  const requests = t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    assert.equal(init.redirect, 'error')
+    return new Response('{}')
+  })
+  await f.client.operator('settle', f.serverConfig.operatorSecret)
+  await f.client.operator('reconcile', f.serverConfig.operatorSecret)
+  assert.equal(requests.mock.callCount(), 2)
 })
 
 test('pending Permit2 funding survives client/server restart and retries without another submission', async t => {
@@ -92,7 +116,7 @@ test('pending Permit2 funding survives client/server restart and retries without
   assert.equal(f.client.pending, true)
   assert.equal(f.counters.funding, 1)
   await assert.rejects(f.client.execute('open'), /unresolved/)
-  await f.restart()
+  await restartWithRotatedKey(f)
   f.flags.pending = false
   const resumed = new SessionTestClient(f.config, f.transport)
   assert.equal(resumed.pending, true)
@@ -118,7 +142,7 @@ test('standalone Permit2 top-ups preserve forced close and withdrawal waits for 
   await assert.rejects(f.client.execute('voucher'), /channel unavailable/i)
   f.flags.now += 900n
   await f.client.force('withdraw')
-  assert.equal((await f.client.operator('reconcile', f.serverConfig.mppSecretKey)).status, 200)
+  assert.equal((await f.client.operator('reconcile', f.serverConfig.operatorSecret)).status, 200)
   // This simulated transport only exposes full-node reads.
   assert.equal((await f.manager.state(id))!.closed, false)
   assert.equal(f.balances().payer, 1000n)
@@ -191,11 +215,11 @@ test('uncertain close reconciles without another close transaction and permits a
   assert.equal((await f.client.execute('close')).status, 503)
   assert.equal(f.client.pending, true)
   assert.equal(f.counters.close, 1)
-  assert.equal((await f.client.operator('reconcile', f.serverConfig.mppSecretKey)).status, 200)
+  assert.equal((await f.client.operator('reconcile', f.serverConfig.operatorSecret)).status, 200)
   assert.equal(f.client.pending, true)
   assert.equal((await f.manager.state(original!))!.closed, false)
   f.flags.pending = false
-  assert.equal((await f.client.operator('reconcile', f.serverConfig.mppSecretKey)).status, 200)
+  assert.equal((await f.client.operator('reconcile', f.serverConfig.operatorSecret)).status, 200)
   assert.equal(f.client.pending, false)
   assert.equal((await f.manager.state(original!))!.closed, true)
   assert.equal(f.counters.close, 1)
@@ -245,7 +269,7 @@ test('session configuration validates credential mode and merchant signing', () 
   const previous = process.env
   try {
     process.env = { TRON_TOKEN_ADDRESS: token, TRON_RECIPIENT_ADDRESS: recipient, TRON_PERMIT2_ADDRESS: permit2,
-      TRON_PAYER_PRIVATE_KEY: key, TRON_RELAYER_PRIVATE_KEY: '2'.repeat(64), MPP_SECRET_KEY: 'session-config-test-secret', CREDENTIAL_TYPE: 'permit2' }
+      TRON_PAYER_PRIVATE_KEY: key, TRON_RELAYER_PRIVATE_KEY: '2'.repeat(64), MPP_SECRET_KEY: 's'.repeat(32), CREDENTIAL_TYPE: 'permit2' }
     assert.equal(loadSessionClientConfig().credentialType, 'permit2')
     process.env.CREDENTIAL_TYPE = 'transaction'
     assert.throws(loadSessionClientConfig, /CREDENTIAL_TYPE must be permit2/)
@@ -255,6 +279,14 @@ test('session configuration validates credential mode and merchant signing', () 
     assert.equal('escrowAddress' in loadSessionClientConfig(), false)
     assert.throws(loadSessionServerConfig, /TRON_PAYEE_PRIVATE_KEY/)
     process.env.TRON_PAYEE_PRIVATE_KEY = '3'.repeat(64)
+    assert.throws(loadSessionServerConfig, /MPP_OPERATOR_SECRET/)
+    for (const invalid of ['short', 'invalid token'.repeat(3), 's'.repeat(32), 'p'.repeat(32)]) {
+      process.env.MPP_PREVIOUS_SECRET_KEY = 'p'.repeat(32)
+      process.env.MPP_OPERATOR_SECRET = invalid
+      assert.throws(loadSessionServerConfig, /MPP_OPERATOR_SECRET/)
+    }
+    process.env.MPP_OPERATOR_SECRET = 'o'.repeat(32)
+    assert.deepEqual(loadSessionServerConfig().mppSecretKey, ['s'.repeat(32), 'p'.repeat(32)])
     assert.equal(loadSessionServerConfig().payeePrivateKey, '3'.repeat(64))
     delete process.env.TRON_PAYER_PRIVATE_KEY
     assert.equal(loadSessionServerConfig().port, 3001)

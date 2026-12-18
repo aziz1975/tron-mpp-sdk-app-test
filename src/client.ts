@@ -14,7 +14,7 @@ try {
   const body: unknown = await response.json()
 
   console.log(`HTTP status: ${response.status}`)
-  console.log(`Payment-Receipt: ${response.headers.get('payment-receipt') ?? 'missing'}`)
+  console.log(`Payment-Receipt: ${response.headers.has('payment-receipt') ? 'present' : 'missing'}`)
   console.log('Response:', jsonForDisplay(body))
 
   if (response.ok && response.headers.has('payment-receipt')) {
@@ -22,4 +22,7 @@ try {
   }
 
   if (!response.ok) process.exitCode = 1
+} catch (error) {
+  console.error(error instanceof Error ? error.message : 'Charge request failed.')
+  process.exitCode = 1
 } finally { client.close() }

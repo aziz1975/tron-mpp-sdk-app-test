@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import { Constants, Credential } from 'mppx'
+import { Charge } from '@trondao/tron-mpp-sdk'
 import { Mppx } from '@trondao/tron-mpp-sdk/client'
 
 const { authorization, paymentAuthorization } = Constants.Headers
@@ -13,6 +14,13 @@ export function loadPaymentHeader(): PaymentHeader {
   return field
 }
 
+// Check the raw request before schema parsing can discard duplicate expiry fields.
+export function validateChargeOffer(challenge: { request: Record<string, unknown>; expires?: string | undefined }) {
+  if (Object.hasOwn(challenge.request, 'expires')) throw new Error('Charge request must not contain expires.')
+  Charge.assertChallengeActive(challenge)
+  Charge.RequestSchema.parse(challenge.request)
+}
+
 // Use the SDK's offer filtering without installing a fetch wrapper or signing.
 const { transport } = Mppx.create({ methods: [], polyfill: false })
 export async function paymentChallenge(response: Response, intent: 'charge' | 'session') {
@@ -20,6 +28,7 @@ export async function paymentChallenge(response: Response, intent: 'charge' | 's
   const offers = await transport.getChallenges(response)
   const challenge = offers.find(offer => offer.method === 'tron' && offer.intent === intent)
   if (!challenge) throw new Error(`No supported TRON ${intent} challenge.`)
+  if (intent === 'charge') validateChargeOffer(challenge)
   return challenge
 }
 

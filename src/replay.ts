@@ -27,4 +27,7 @@ try {
   if (replayResponse.status !== 402 || replayResponse.headers.has('payment-receipt')) {
     throw new Error(`Expected replay rejection with HTTP 402 and no receipt, received ${replayResponse.status}.`)
   }
+} catch (error) {
+  console.error(error instanceof Error ? error.message : 'Charge request failed.')
+  process.exitCode = 1
 } finally { client.close() }

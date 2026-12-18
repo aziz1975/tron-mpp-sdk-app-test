@@ -1,3 +1,4 @@
+import { loadChallengeKeys, loadOperatorSecret } from './secrets.js'
 import { resolve } from 'node:path'
 import { TronWeb } from 'tronweb'
 import { chains, TokenAddressSchema, Uint128Schema } from '@trondao/tron-mpp-sdk'
@@ -55,11 +56,10 @@ export function loadSessionServerConfig() {
   const shared = loadSessionConfig(), relayerPrivateKey = key('TRON_RELAYER_PRIVATE_KEY')
   const payeePrivateKey = process.env.TRON_PAYEE_PRIVATE_KEY?.trim() ? key('TRON_PAYEE_PRIVATE_KEY') : relayerPrivateKey
   if (TokenAddressSchema.parse(TronWeb.address.fromPrivateKey(payeePrivateKey)) !== shared.recipientAddress) throw new Error('Set TRON_PAYEE_PRIVATE_KEY for TRON_RECIPIENT_ADDRESS, or use that wallet as the relayer.')
-  const mppSecretKey = required('MPP_SECRET_KEY')
-  if (mppSecretKey.length < 16) throw new Error('MPP_SECRET_KEY must contain at least 16 characters.')
   // The Nile harness accepts this specific six-decimal USDT deployment.
   const verifiedCurrencies = [TokenAddressSchema.parse('TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf')]
-  return { ...shared, relayerPrivateKey, payeePrivateKey, mppSecretKey, verifiedCurrencies, paymentHeader: loadPaymentHeader() }
+  return { ...shared, relayerPrivateKey, payeePrivateKey, verifiedCurrencies,
+    mppSecretKey: loadChallengeKeys(), operatorSecret: loadOperatorSecret(), paymentHeader: loadPaymentHeader() }
 }
 export type SessionConfig = ReturnType<typeof loadSessionConfig>
 export type SessionClientConfig = ReturnType<typeof loadSessionClientConfig>

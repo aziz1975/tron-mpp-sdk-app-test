@@ -20,8 +20,11 @@ Nile test USDT deployment `TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf`.
 
 In the **app's** `.env`, keep the existing `TRON_FULL_HOST`, `TRON_TOKEN_ADDRESS`, `TRON_PERMIT2_ADDRESS`,
 `TRON_RECIPIENT_ADDRESS`, `TRON_PAYER_PRIVATE_KEY`, `TRON_RELAYER_PRIVATE_KEY`, and
-`MPP_SECRET_KEY`. Add the session settings from `.env.example` without replacing
-the existing file or secrets:
+`MPP_SECRET_KEY`. The signing key must contain at least 32 UTF-8 bytes.
+Generate a separate `MPP_OPERATOR_SECRET` with `openssl rand -hex 32` for
+the session server and operator commands. During signing key rotation,
+`MPP_PREVIOUS_SECRET_KEY` can temporarily verify unexpired challenges.
+Add the session settings from `.env.example` and preserve existing credentials.
 
 ```dotenv
 TRON_PAYEE_PRIVATE_KEY=<private key for TRON_RECIPIENT_ADDRESS>
@@ -46,7 +49,9 @@ It can be omitted if `TRON_RELAYER_PRIVATE_KEY` already belongs to
 `TRON_PAYEE_PRIVATE_KEY`: the merchant signs off-chain and the relayer submits
 `settleWithAuthorization` / `closeWithAuthorization`. The server does not need
 the payer key. Ordinary client commands need only the payer key; operator
-`settle` and `reconcile` also need `MPP_SECRET_KEY`.
+`settle` and `reconcile` also need `MPP_OPERATOR_SECRET`. Keep challenge keys
+on the server. The CLI displays receipt accounting and hides raw receipts,
+credentials and signatures. Protect the journals, which retain signed data.
 
 For sessions, the **Permit2 spender is the escrow contract**, not the relayer.
 `TRON_PERMIT2_SPENDER_ADDRESS` remains a charge-only setting. Token allowance is

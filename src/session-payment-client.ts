@@ -38,7 +38,7 @@ export class SessionTestClient {
   get pending() { return Boolean(this.saved.pending || this.saved.chainOperation) }
   private id(): Hex { if (!this.saved.channelId) throw new Error('Open a session first.'); return this.saved.channelId }
   private async remoteState() {
-    const response = await fetch(`${this.config.serverUrl}/session/state?channelId=${this.id()}`)
+    const response = await fetch(`${this.config.serverUrl}/session/state?channelId=${this.id()}`, { redirect: 'error' })
     if (!response.ok) throw new Error(`Cannot read session accounting: HTTP ${response.status}`)
     const data = await response.json() as { state: { acceptedCumulative: string; spent: string; closed: boolean; closing: boolean } | null }
     if (!data.state) throw new Error('Server accounting is not initialized. Retry or reconcile the saved open.')
@@ -210,14 +210,15 @@ export class SessionTestClient {
     return { status: response.status, body: await response.text(), management: saved.method === 'HEAD' }
   }
   async operator(action: 'settle' | 'reconcile', secret: string) {
-    if (!secret) throw new Error('MPP_SECRET_KEY is required for operator actions.')
+    if (!secret) throw new Error('MPP_OPERATOR_SECRET is required for operator actions.')
     const input: Record<string, unknown> = { channelId: this.id() }
     if (action === 'reconcile' && this.saved.pending) {
       const credential = Credential.deserialize(this.saved.pending.authorization), payload = Session.PayloadSchema.parse(credential.payload)
       const funding = payload.action === 'voucher' ? payload.deposit : 'type' in payload && payload.type === 'permit2' ? Session.FundingSchema.parse(payload) : undefined
       if (funding) { input.funding = funding; input.request = credential.challenge.request }
     }
-    const response = await fetch(`${this.config.serverUrl}/session/${action}`, { method: 'POST', headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' }, body: JSON.stringify(input) })
+    const response = await fetch(`${this.config.serverUrl}/session/${action}`, { method: 'POST', redirect: 'error',
+      headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' }, body: JSON.stringify(input) })
     const text = await response.text()
     if (action === 'reconcile' && response.ok && this.saved.pending) {
       const result = JSON.parse(text) as { state?: { closed?: boolean; operation?: unknown } | null }

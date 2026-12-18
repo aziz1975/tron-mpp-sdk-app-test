@@ -25,9 +25,18 @@ test('console output converts nested session and challenge addresses without mut
   assert.equal(output.request.currency, permit258)
   assert.equal(output.request.recipient, payer58)
   assert.deepEqual(output.request.methodDetails, { escrowContract: escrow58, permit2Contract: permit258 })
-  assert.deepEqual(JSON.parse(output.body), { currency: permit258, recipient: payer58, signature })
-  assert.deepEqual([output.channelId, output.hash, output.nonce, output.signature, output.receipt, output.id], [hash, hash, hash, signature, receipt, payer])
+  assert.deepEqual(JSON.parse(output.body), { currency: permit258, recipient: payer58, signature: '[redacted]' })
+  assert.deepEqual([output.channelId, output.hash, output.nonce, output.signature, output.receipt, output.id], [hash, hash, hash, '[redacted]', '[redacted]', payer])
   assert.equal(JSON.stringify(input), snapshot)
+})
+
+test('console output preserves accounting and hides credentials and streamed receipts', () => {
+  const receipt = { channelId: 'channel', spent: '10', acceptedCumulative: '20', challengeId: 'private' }
+  const body = `event: content\ndata: {"message":"paid","signature":"private"}\n\nevent: payment-receipt\ndata: ${JSON.stringify(receipt)}\n\n`
+  const output = jsonForDisplay({ receipt, body, 'Payment-Authorization': 'private', credential: 'private' })
+  assert.doesNotMatch(output, /private/)
+  assert.match(output, /paid/)
+  assert.deepEqual(JSON.parse(output).receipt, { channelId: 'channel', spent: '10', acceptedCumulative: '20' })
 })
 
 test('console output handles address arrays and TRON hex fields while preserving existing Base58', () => {

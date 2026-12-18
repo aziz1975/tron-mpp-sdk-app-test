@@ -1,3 +1,4 @@
+import { loadOperatorSecret } from './secrets.js'
 import { join } from 'node:path'
 import { loadSessionClientConfig } from './session-config.js'
 import { SessionTestClient, type SessionAction } from './session-payment-client.js'
@@ -19,7 +20,7 @@ async function main() {
     if (action === 'inspect') result = await client.inspect()
     else if (action === 'challenge') { result = await client.challenge(); console.log('Challenge inspected without signing or broadcasting.') }
     else if (action === 'approve' || action === 'revoke') result = await client.approve(action === 'revoke')
-    else if (action === 'settle' || action === 'reconcile') result = await client.operator(action, process.env.MPP_SECRET_KEY?.trim() ?? '')
+    else if (action === 'settle' || action === 'reconcile') result = await client.operator(action, loadOperatorSecret())
     else if (action === 'requestClose' || action === 'withdraw') result = await client.force(action)
     else if (action === 'retry') result = await client.retry()
     else if (action === 'idempotency') result = await client.checkIdempotency()
