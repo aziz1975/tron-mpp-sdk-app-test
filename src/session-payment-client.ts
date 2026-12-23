@@ -116,7 +116,7 @@ export class SessionTestClient {
         return Session.PaymentPlanSchema.parse({ action: action === 'close' ? 'close' : 'voucher', channelId: id, cumulativeAmount: cumulative.toString(),
           ...(action === 'merge' ? { deposit: await this.funding(additional, id) } : {}) })
       } })
-    const authorization = await method.createCredential({ challenge: { ...challenge, request: Session.RequestSchema.parse(challenge.request), method: 'tron', intent: 'session' } })
+    const authorization = await method.createCredential({ challenge: { ...challenge, request: Session.method.schema.request.parse(challenge.request), method: 'tron', intent: 'session' } })
     const payload = Session.PayloadSchema.parse(Credential.deserialize(authorization).payload)
     if (payload.action === 'open' && payload.channelId !== this.saved.channelId) { delete this.saved.receipt; delete this.saved.last }
     this.saved.channelId = payload.channelId
@@ -170,7 +170,7 @@ export class SessionTestClient {
       if (this.saved.pending.method === 'GET') throw new Error('This paid request expired. Inspect/reconcile its result before another paid request.')
       const challenge = await this.challenge(this.saved.pending.method)
       const payload = await authorizeSessionRequest({ ...challenge, request: Session.RequestSchema.parse(challenge.request) }, Session.PayloadSchema.parse(original.payload), data => this.wallet.signRequest(data, Session.PayloadSchema.parse(original.payload).action))
-      this.saved.pending.authorization = Credential.serialize(Credential.from({ challenge, payload, ...(original.source ? { source: original.source } : {}) }))
+      this.saved.pending.authorization = Credential.serialize(Credential.from({ challenge, payload: Session.wirePayload(payload), ...(original.source ? { source: original.source } : {}) }))
       this.save()
     }
     return this.submitPending()
@@ -192,7 +192,7 @@ export class SessionTestClient {
     if (!retry.requestAuthorization || retry.requestAuthorization.nonce === original.requestAuthorization.nonce) {
       throw new Error('The retry must use a fresh signed request nonce.')
     }
-    const authorization = Credential.serialize(Credential.from({ challenge, payload: retry, ...(source ? { source } : {}) }))
+    const authorization = Credential.serialize(Credential.from({ challenge, payload: Session.wirePayload(retry), ...(source ? { source } : {}) }))
     const response = await fetch(`${this.config.serverUrl}/session`, { method: 'GET', redirect: 'error',
       headers: { ...paymentHeaders(authorization), 'Idempotency-Key': last.idempotencyKey, accept: 'application/problem+json' } })
     const spentAfter = (await this.remoteState()).spent

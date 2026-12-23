@@ -45,6 +45,7 @@ export async function createSessionApp(config: SessionServerConfig, dependencies
       recipient: config.recipientAddress, credentialTypes: [config.credentialType], permit2Contract: config.permit2Address,
       verifiedCurrencies: config.verifiedCurrencies, chargeOnVerify: false, store })
     cleanup = () => { method.manager.cleanup(); release() }
+    await method.ready
     // The old file journal stored channels before the SDK had a default watcher.
     if ('keys' in store && typeof store.keys === 'function') {
       const adapter = method.manager.parameters.adapter
