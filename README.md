@@ -17,7 +17,7 @@ The app is a test harness. Charge clients and servers keep separate SQLite journ
 
 ## Setup for both flows
 
-1. Use Node.js 22.23.4 or later in the 22.x line, 24.22.1 or later in the 24.x line, or 26.12.1 and later. From the app directory, install the locked dependencies and verify the SDK package:
+1. Use Node.js 22.24.0 or later in the 22.x line, 24.24.0 or later in the 24.x line, or 26.15.1 and later. From the app directory, install the locked dependencies and verify the SDK package:
 
    ```sh
    npm --prefix ../tron-mpp-sdk run build

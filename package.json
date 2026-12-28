@@ -5,7 +5,7 @@
   "description": "End-to-end Nile test application for @trondao/tron-mpp-sdk.",
   "type": "module",
   "engines": {
-    "node": "^22.23.4 || ^24.22.1 || >=26.12.1"
+    "node": "^22.24.0 || ^24.24.0 || >=26.15.1"
   },
   "scripts": {
     "check": "tsc --noEmit",
@@ -39,9 +39,9 @@
   },
   "dependencies": {
     "@trondao/tron-mpp-sdk": "file:../tron-mpp-sdk",
-    "mppx": "0.15.0",
-    "tronweb": "6.5.2",
-    "viem": "2.57.13"
+    "mppx": "0.17.6",
+    "tronweb": "6.5.3",
+    "viem": "2.58.15"
   },
   "devDependencies": {
     "@types/node": "^24.0.10",
@@ -50,8 +50,11 @@
   },
   "overrides": {
     "tronweb": {
-      "axios": "^1.20.0"
+      "axios": "1.22.0"
     },
-    "follow-redirects": "^1.16.2"
+    "follow-redirects": "^1.16.2",
+    "ethers": {
+      "ws": "8.23.1"
+    }
   }
 }
